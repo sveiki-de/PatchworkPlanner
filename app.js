@@ -339,19 +339,19 @@ function detailHtml(i, inline){
     ${inline ? `<details class="howto" style="margin-top:10px"><summary>Verlauf</summary>${histBlock(d)}</details>` : histBlock(d)}`;
 }
 function bindDetail(box, i){
-  const edit = () => {                                    // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
+  const edit = nurTermin => {                             // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
     EDIT = true; SEL = [i, i]; SELSTEP = 2;
-    render(ROOT, true); openEditSheet();
+    render(ROOT, true); openEditSheet(nurTermin === true);
     // nach „Übernehmen“ wieder normal: Tage zeigen Details, Entwurf bleibt unten zum Veröffentlichen
     $('formok').addEventListener('click', () => setTimeout(() => {
       if ($('sheet').classList.contains('hidden')){ EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); }
     }, 0));
   };
   const e1 = box.querySelector('[data-editday]'), e2 = box.querySelector('[data-newtermin]');
-  if (e1) e1.onclick = edit;
+  if (e1) e1.onclick = () => edit(false);
   const e3 = box.querySelector('[data-zeitraum]');          // Zeitraum: dieser Tag ist der erste, dann den letzten antippen
   if (e3) e3.onclick = () => { closeDetail(); EDIT = true; SEL = [i, i]; SELSTEP = 1; setTab('month'); render(ROOT, true); toast('Jetzt den letzten Tag antippen'); };
-  if (e2) e2.onclick = () => { edit(); if ($('tmneu')) $('tmneu').click(); };
+  if (e2) e2.onclick = () => edit(true);
 }
 function openDetail(i){                                   // Pop-up (Tabelle, Jahr)
   $('sheetcard').innerHTML = detailHtml(i, false) + '<button id="closesheet">Schließen</button>';
@@ -709,14 +709,16 @@ function editAction(a){
 
 /* --- Formular für Tag/Zeitraum --- */
 let FORM = null;
-function openEditSheet(){
+function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur für „Neuer Termin mit Uhrzeit“
   const [a, b] = SEL, rows = DRAFT.rows.slice(a, b + 1), single = a === b, D = V.days;
   const same = f => rows.every(r => f(r) === f(rows[0])) ? f(rows[0]) : null;
   FORM = { k: [0,1,2].map(j => same(r => r.k[j])), s: same(r => r.s) };
   const opt = (field, j, vals) => `<span class="opt" data-field="${field}" data-j="${j}">${vals.map(([v, t]) =>
       `<button type="button" data-v="${v}" class="${(field === 's' ? FORM.s : FORM.k[j]) === v ? 'on' : ''}">${esc(t)}</button>`).join('')}</span>
       ${(field === 's' ? FORM.s : FORM.k[j]) === null ? '<span class="mixed">unterschiedlich</span>' : ''}`;
-  $('sheetcard').innerHTML = `<h3>${single ? `${D[a].w}, ${esc(D[a].d)}` : rng(D, a, b)}</h3>
+  $('sheetcard').innerHTML = nurTermin ? `<h3>Neuer Termin</h3><div class="sub">${D[a].w}, ${esc(D[a].d)}</div>
+    <div class="ef"><div id="tmbox"></div></div>
+    <div class="sheetbtns" style="display:none"><button class="btn pri" id="formok">Übernehmen</button></div>` : `<h3>${single ? `${D[a].w}, ${esc(D[a].d)}` : rng(D, a, b)}</h3>
     <div class="sub">${single ? 'Einen Tag ändern' : `${b - a + 1} Tage gemeinsam ändern`}</div>
     <div class="ef">
       <div class="quick"><button type="button" class="btn" data-quick="I">Alle drei bei uns</button><button type="button" class="btn" data-quick="D">Alle drei bei ${esc(NM.p2)}</button></div>
@@ -752,6 +754,7 @@ function openEditSheet(){
   const zeigeTermine = () => {
     if (!$('tmbox')) return;
     const L = alleAmTag();
+    if (nurTermin){ $('tmbox').innerHTML = '<div id="tmform"></div><button type="button" class="btn" id="tmneu" style="display:none"></button>'; terminFormular(null); return; }
     $('tmbox').innerHTML = `<label class="l">Termine mit Uhrzeit (sehen ${esc(NM.ius)}, ${esc(NM.k4)}${NM.k5 ? ' und ' + esc(NM.k5) : ''})</label>
       ${L.length ? L.map(t => `<div class="er"><span class="k">${zeichenListe(t.wer)} ${esc(zeitText(t))}</span><span>${esc(t.titel)}
         ${t.quelle === 'hand' ? `<button type="button" class="btn" data-tmedit="${esc(t.uid)}">Ändern</button> <button type="button" class="btn" data-tmdel="${esc(t.uid)}">Löschen</button>` : '<span class="small">(aus Einladung – Änderung über Outlook)</span>'}</span></div>`).join('') : '<p class="small">Keine.</p>'}
@@ -761,6 +764,8 @@ function openEditSheet(){
     $('tmbox').querySelectorAll('[data-tmedit]').forEach(b => b.onclick = () => terminFormular(TF.find(t => t.uid === b.dataset.tmedit)));
     $('tmbox').querySelectorAll('[data-tmdel]').forEach(b => b.onclick = () => { TF = TF.filter(t => t.uid !== b.dataset.tmdel); zeigeTermine(); });
   };
+  // iPhone: Datums-/Zeitfelder haben sonst eine feste Mindestbreite und ragen über den Rand
+  const FELD = 'display:block;width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8;text-align:left';
   const terminFormular = alt => {
     const w0 = alt ? PlannerCore.werListe(alt.wer) : ['p0'];
     const personen = ['p0', 'p1', 'k4', 'k5'].map(w => [w, PlannerCore.werName(PUB.names, w)]).filter(([, n]) => n);
@@ -770,17 +775,17 @@ function openEditSheet(){
       <p class="small" style="margin:2px 0 0">Mehrere antippen, wenn es mehrere betrifft.</p>
       <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
       <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
-      <div style="display:grid;grid-template-columns:2.6em minmax(0,1.6fr) minmax(0,1fr);gap:6px;align-items:center;margin-top:8px">
-        <span class="small">Von</span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}" style="min-width:0;width:100%"><input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="min-width:0;width:100%;font:inherit;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8">
-        <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="min-width:0;width:100%"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="min-width:0;width:100%;font:inherit;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8"></div>
+      <div style="display:grid;grid-template-columns:2.2em minmax(0,1fr) 5.6em;gap:6px;align-items:center;margin-top:8px">
+        <span class="small">Von</span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}" style="${FELD}"><input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="${FELD}">
+        <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="${FELD}"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="${FELD}"></div>
       <div class="msg err" id="tm_msg"></div>
       <div class="sheetbtns"><button type="button" class="btn pri" id="tm_ok">Termin übernehmen</button><button type="button" class="btn" id="tm_ab">Abbrechen</button></div></div>`;
     const wer = new Set(w0);
     $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { if (wer.has(b.dataset.v)) wer.delete(b.dataset.v); else wer.add(b.dataset.v); b.classList.toggle('on', wer.has(b.dataset.v)); });
     const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
-    $('tm_titel').focus();
-    $('tm_ab').onclick = () => { $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
+    if (matchMedia('(pointer:coarse)').matches) $('sheetcard').scrollTop = 0; else $('tm_titel').focus();   // Handy: oben bleiben (Wer sichtbar), keine Tastatur
+    $('tm_ab').onclick = () => { if (nurTermin){ closeDetail(); EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); return; } $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
     $('tm_ok').onclick = () => {
       const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = $('tm_vu').value, bu = $('tm_bu').value;
       const fehler = !wer.size ? 'Bitte mindestens eine Person wählen.' : !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
@@ -789,12 +794,14 @@ function openEditSheet(){
       const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer: PlannerCore.werListe([...wer]), art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
         von: ganz ? { tag: vt, ganz: true } : { tag: vt, uhr: vu }, bis: ganz ? { tag: bt, ganz: true } : { tag: bt, uhr: bu } };
       TF = PlannerCore.sortiereTermine([...TF.filter(x => x.uid !== t.uid), t]);
+      if (nurTermin){ $('formok').click(); return; }      // schlankes Fenster: gleich in den Entwurf
       zeigeTermine();
     };
   };
   zeigeTermine();
   $('formok').onclick = () => {
     if (single) setzeHandTermine(DRAFT, TF);
+    if (nurTermin){ NOTICE = ''; applyDraft(); closeDetail(); SEL = null; SELSTEP = 0; render(ROOT, true); return; }
     const anl = $('ea').value.trim(), note = single ? $('ec').value.trim() : null;
     for (let i = a; i <= b; i++){
       const r = DRAFT.rows[i];
