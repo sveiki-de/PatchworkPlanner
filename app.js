@@ -1006,20 +1006,48 @@ async function holeReisen(){
   finally { REISE_LAEUFT = false; }
 }
 
-/* --- Anmeldung am Server (einmal pro Gerät, 90 Tage) --- */
-function openLoginSheet(thenPublish){
+/* Anmeldung bei Benutzung verlängern (Weg 1, 29.11.2026): wenn weniger als 80 Tage übrig, neue Anmeldung holen */
+async function verlaengereAnmeldung(){
   const a = getAuth();
-  $('sheetcard').innerHTML = `<h3>Anmelden zum Speichern</h3>
-    <p class="small">Einmal pro Gerät nötig, gilt 90 Tage. Mit deiner E-Mail-Adresse und deinem eigenen Passwort (aus dem Passwortmanager). Die PIN bleibt davon unberührt und wird nie an den Server geschickt.</p>
+  if (!a || OFFLINE || a.exp - Date.now() > 80*864e5) return;
+  try {
+    const r = await sfetch(SERVER + '/api/collections/konten/auth-refresh', { method:'POST', headers: { Authorization: a.token } });
+    if (!r.ok) return;
+    const d = await r.json(), exp = PlannerCore.tokenExp(d && d.token);
+    if (d && d.token && exp && exp > a.exp) store.set(JSON.stringify({ token: d.token, exp }), AUTH_KEY);
+  } catch(e){}
+}
+/* Neues Gerät: nach der PIN gleich die Anmeldung anbieten – höchstens einmal pro Woche, „Später“ jederzeit */
+const ANGEBOT_KEY = 'kinderplanung_anmeldung_angeboten';
+function anmeldungAnbieten(){
+  const zuletzt = +(store.get(ANGEBOT_KEY) || 0);
+  if (Date.now() - zuletzt < 7*864e5) return;
+  store.set(String(Date.now()), ANGEBOT_KEY);
+  setTimeout(() => { if ($('sheet').classList.contains('hidden') && !getAuth()) openLoginSheet(false, true); }, 600);
+}
+
+/* --- Anmeldung am Server (einmal pro Gerät, 90 Tage) --- */
+function openLoginSheet(thenPublish, angeboten){
+  const a = getAuth();
+  $('sheetcard').innerHTML = `<h3>${angeboten ? 'Gleich auch zum Speichern anmelden?' : 'Anmelden zum Speichern'}</h3>
+    <p class="small">${angeboten ? 'Dann kannst du auf diesem Gerät später ohne Zwischenschritt Änderungen veröffentlichen. ' : ''}Einmal pro Gerät nötig; solange du den Planer nutzt, verlängert sich die Anmeldung von selbst. Mit deiner E-Mail-Adresse und deinem eigenen Passwort (aus dem Passwortmanager). Die PIN bleibt davon unberührt und wird nie an den Server geschickt.</p>
     ${a ? `<p class="msg ok">Angemeldet bis ${esc(new Date(a.exp).toLocaleDateString('de-DE'))}.</p>` : ''}
     <form id="loginform" autocomplete="on">
       <input id="lg_mail" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="E-Mail-Adresse" required style="margin-bottom:8px">
-      <input id="lg_pw" type="password" autocomplete="current-password" placeholder="Passwort" required>
-      <div class="sheetbtns"><button class="btn pri" id="lg_go" type="submit">Anmelden</button><button class="btn" type="button" data-act="close">Abbrechen</button></div>
+      <div style="position:relative"><input id="lg_pw" type="password" autocomplete="current-password" placeholder="Passwort" required style="padding-right:46px">
+        <button type="button" id="lg_eye" aria-label="Passwort anzeigen" title="Passwort anzeigen" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;font-size:18px;line-height:1;padding:6px;cursor:pointer">👁</button></div>
+      <div class="sheetbtns"><button class="btn pri" id="lg_go" type="submit">Anmelden</button><button class="btn" type="button" data-act="close">${angeboten ? 'Später' : 'Abbrechen'}</button></div>
     </form>
     ${a ? '<p class="small"><a href="#" id="lg_out">Anmeldung auf diesem Gerät entfernen</a></p>' : ''}
     <div class="msg" id="lgmsg"></div>`;
   $('sheet').classList.remove('hidden');
+  $('lg_eye').onclick = () => {                         // Passwort im Klartext anzeigen / ausblenden
+    const zeigen = $('lg_pw').type === 'password';
+    $('lg_pw').type = zeigen ? 'text' : 'password';
+    $('lg_eye').textContent = zeigen ? '🙈' : '👁';
+    $('lg_eye').setAttribute('aria-label', zeigen ? 'Passwort ausblenden' : 'Passwort anzeigen'); $('lg_eye').title = $('lg_eye').getAttribute('aria-label');
+    $('lg_pw').focus();
+  };
   if ($('lg_out')) $('lg_out').onclick = e => { e.preventDefault(); store.del(AUTH_KEY); $('lgmsg').className = 'msg ok'; $('lgmsg').textContent = 'Anmeldung entfernt.'; };
   $('loginform').addEventListener('submit', async e => {
     e.preventDefault();
@@ -1028,8 +1056,9 @@ function openLoginSheet(thenPublish){
     try {
       const res = await PlannerCore.serverLogin(sfetch, SERVER, $('lg_mail').value.trim(), $('lg_pw').value);
       store.set(JSON.stringify(res), AUTH_KEY);
-      $('lg_pw').value = '';
+      $('lg_pw').value = ''; $('lg_pw').type = 'password';
       m.className = 'msg ok'; m.textContent = 'Angemeldet ✓';
+      if (angeboten) setTimeout(closeDetail, 900);
       if (thenPublish && CHG.size) setTimeout(openPublishSheet, 600);
       else setTimeout(holeReisen, 600);
     } catch(err){
@@ -1275,7 +1304,7 @@ $('showpin').onclick = () => { const p = $('pin'); p.type = p.type === 'password
 $('editbtn').onclick = () => { EDIT = !EDIT; SEL = null; SELSTEP = 0; if (EDIT) setTab('month'); render(ROOT, true); };
 function doLogout(full){
   store.del();
-  if (full) [TOKEN_KEY, TOKEN_EXP_KEY, AUTH_KEY, DRAFT_KEY, OWN_KEY].forEach(k => store.del(k));   // Q6: auf Wunsch alles vom Gerät entfernen (auch Server-Anmeldung)
+  if (full) [TOKEN_KEY, TOKEN_EXP_KEY, AUTH_KEY, DRAFT_KEY, OWN_KEY, ANGEBOT_KEY].forEach(k => store.del(k));   // Q6: auf Wunsch alles vom Gerät entfernen (auch Server-Anmeldung)
   closeDetail(); V = null; ROOT = null; EDIT = false; $('editbar').classList.add('hidden'); document.body.classList.remove('withbar'); ['grid','month','year','newsbox'].forEach(x => $(x).innerHTML = ''); $('pin').value = '';
   $('app').classList.add('hidden'); $('lock').classList.remove('hidden'); $('lockmsg').textContent = full ? 'Abgemeldet – Anmeldung, Kalender-Zugang und Entwurf wurden von diesem Gerät entfernt.' : '';
 }
@@ -1290,7 +1319,8 @@ $('logout').onclick = () => {
 
 function start(v){
   ROOT = v; initEdit(v); render(ROOT); setTab('month');
-  if (ROOT.master) holeReisen();
+  if (ROOT.master) verlaengereAnmeldung().then(holeReisen);
+  if (ROOT.master && !getAuth() && !OFFLINE && !EDIT) anmeldungAnbieten();
   if (ROOT.master && ROOT.master.feeds) syncFeeds(PUB, false).then(() => { FEED_ERR = null; }).catch(e => { FEED_ERR = e; });
   const m = location.hash.match(/^#bearbeiten-(\d{8})-(\d{8})$/);       // Link aus einer Anfrage
   if (m && ROOT.master){
