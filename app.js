@@ -1363,7 +1363,7 @@ function render(v, keepMonth){
   if (isPreview) $('preview').textContent = `So sieht ${v.label} den Plan mit der eigenen PIN. Nur zur Ansicht.`;
   if (ROOT && ROOT.others){
     const opts = [['ius', ROOT], ['v2', ROOT.others.v2], ['v3', ROOT.others.v3], ...['v4', 'v5', 'v6'].filter(k => ROOT.others[k]).map(k => [k, ROOT.others[k]])];
-    $('switch').innerHTML = '<span class="lab">Ansicht:</span> ' + opts.map(([k, p]) => `<button data-view="${k}" class="${p === v ? 'on' : ''}">${esc(p.label)}</button>`).join('');
+    $('switch').innerHTML = '<span class="lab">Ansicht:</span> ' + opts.map(([k, p]) => `<button data-view="${k}" class="${p === v ? 'on' : ''}" title="${esc(p.label)}">${k === 'ius' ? 'IuS' : esc(p.label)}</button>`).join('');   // Hauptansicht kurz (kein Umbruch am Handy)
     $('switch').classList.remove('hidden');
   } else $('switch').classList.add('hidden');
   if (MODE_DEFAULT[v.view]){
