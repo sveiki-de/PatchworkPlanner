@@ -327,9 +327,18 @@ function openDetail(i){
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
     ${histBlock(d)}
     ${V.contact ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-req="${i}">✉️ Änderung anfragen</button>` : ''}
+    ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" id="editday">✏️ Diesen Tag ändern</button>` : ''}
     <button id="closesheet">Schließen</button>`;
   $('sheet').classList.remove('hidden');
   $('closesheet').onclick = closeDetail;
+  if ($('editday')) $('editday').onclick = () => {        // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
+    EDIT = true; SEL = [i, i]; SELSTEP = 2;
+    render(ROOT, true); openEditSheet();
+    // nach „Übernehmen“ wieder normal: Tage öffnen Details, Entwurf bleibt unten zum Veröffentlichen
+    $('formok').addEventListener('click', () => setTimeout(() => {
+      if ($('sheet').classList.contains('hidden')){ EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); }
+    }, 0));
+  };
 }
 function closeDetail(){ $('sheet').classList.add('hidden'); }
 
