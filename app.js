@@ -73,7 +73,7 @@ let LEG_OPEN = false;
 const legendBox = inner => `<details class="legbox"${LEG_OPEN ? ' open' : ''}><summary>Legende</summary>${inner}</details>`;
 document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('legbox')){ LEG_OPEN = e.target.open;
   document.querySelectorAll('.legbox').forEach(x => { if (x !== e.target && x.open !== LEG_OPEN) x.open = LEG_OPEN; }); } }, true);
-const ICONS_HELP = '🎂 Geburtstag · 📌 Termin/Anlass · 🚗 Abholen/Bringen · rote Zahl = Feiertag';
+const ICONS_HELP = 'Punkt oben rechts = es gibt Details (Termine, Abholen & Bringen, Anlässe) – Tag antippen · rote Zahl = Feiertag';
 
 /* Zeiträume (für die Liste unter dem Monat) */
 function buildRuns(v){
@@ -171,7 +171,11 @@ function renderTage(v){
     <div class="btns"><button class="btn pri" id="tageseen">Gelesen</button>${fresh.length > 3 ? `<button class="btn" id="moretage">${fresh.length - 3} weitere</button>` : ''}</div></div>`;
   $('tageseen').onclick = () => { tageGelesen(v); box.innerHTML = ''; };
   if ($('moretage')) $('moretage').onclick = e => { $('tage').classList.add('open'); e.target.remove(); };
-  box.querySelectorAll('[data-tag]').forEach(a => a.onclick = e => { e.preventDefault(); openDetail(+a.dataset.tag); });
+  box.querySelectorAll('[data-tag]').forEach(a => a.onclick = e => {
+    e.preventDefault(); const i = +a.dataset.tag, m = MONTHS.findIndex(g => i >= g.from && i <= g.to);
+    if (m >= 0 && TAB === 'month'){ TAGWAHL = i; if (m !== MI){ MI = m; renderMonth(); } zeigeTag(i, false); $('tagdetail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    else openDetail(i);
+  });
 }
 function showChanges(v){
   const all = (v.changes || []).slice().reverse();
@@ -201,14 +205,10 @@ const isTermin = x => !/Geburtstag/.test(x) && !PlannerCore.FEIERTAGE.includes(x
 const zeichen = wer => wer === 'p0' ? '🦄' : wer === 'k4' ? '⭐' : wer === 'k5' ? '🌙'
   : V && V.reiseIcon ? `<img src="${esc(V.reiseIcon)}" alt="Termin" style="height:1em;width:auto;vertical-align:-.12em">` : '✈️';
 const zeichenListe = wer => PlannerCore.werListe(wer).map(zeichen).join('');
+/* Kalenderzelle: nur noch ein Hinweis „hier gibt es Details“ (Termine, Abholen & Bringen, Anlässe, Notiz) – Einzelheiten unter dem Kalender */
+const hatDetails = d => !!(d.tm || d.u || d.a || d.c);
 function icons(d){
-  let s = '';
-  if (/Geburtstag/.test(d.a)) s += '🎂';
-  if (PlannerCore.parts(d.a).some(isTermin)) s += '📌';
-  if (d.tm) [...new Set(d.tm.flatMap(t => t[2]))].sort((a, b) => ['p0', 'p1', 'k4', 'k5'].indexOf(a) - ['p0', 'p1', 'k4', 'k5'].indexOf(b)).forEach(w => { s += zeichen(w); });
-  if (d.u && d.u.some(u => u[2] !== 'visit')) s += '🚗';
-  else if (d.u) s += '👋';
-  return s;
+  return hatDetails(d) ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin:3px 2px 0 0" aria-label="Details"></span>' : '';
 }
 function renderMonth(){
   const v = V, D = v.days, g = MONTHS[MI];
@@ -234,9 +234,13 @@ function renderMonth(){
       ${v.view==='ius' || vk(v.view)==='v4' ? `<span><i class="sw" style="background:var(--kA)"></i>${KINDER.map(k => k[0]).join(' ')}</span><span><i class="sw" style="background:var(--kS)"></i>${NM.k4} da</span>` : ''}
       ${v.view==='v5' ? `<span><i class="sw" style="background:var(--kA)"></i>${KINDER.map(k => k[0]).join(' ')} = da</span>` : ''}</div>
     <div class="legend" style="margin-top:0">${ICONS_HELP}</div>`)}
+    <div id="tagdetail"></div>
     <div id="tageUnten"></div>
     ${v.contact ? `<div style="text-align:center;margin-top:14px"><button class="btn pri" data-req="${g.from}">✉️ Änderung anfragen</button></div>` : ''}
     <p class="hint">Tippe auf einen Tag für Details · Wischen oder ‹ › für andere Monate</p>`;
+  if (TAGWAHL === null){ const h = D.findIndex(d => d.d === todayStr); if (h >= 0) TAGWAHL = h; }   // Start: heute
+  if (TAGWAHL !== null && TAGWAHL >= g.from && TAGWAHL <= g.to){ const c = document.querySelector(`#mgrid .mc[data-i="${TAGWAHL}"]`); if (c) c.style.boxShadow = 'inset 0 0 0 3px var(--accent)'; }
+  renderTagDetail();
   renderTage(v);
   $('prevm').onclick = () => go(-1); $('nextm').onclick = () => go(1);
   let sx = null;
@@ -318,32 +322,54 @@ function detailRows(v, d){
 /* Verlauf eines Tages: wann, wer, was (nur, was diese Ansicht sehen darf) */
 const histBlock = d => !d.vl ? '<p class="small" style="margin-top:12px">Verlauf: seit 10.11.2026 nicht geändert.</p>'
   : `<div class="hist"><h4>Verlauf</h4>${d.vl.map(([t, by, txt]) => `<div class="hl"><span class="ht">${esc(t)}${by ? ' · ' + esc(by) : ''}</span>${esc(txt)}</div>`).join('')}</div>`;
-function openDetail(i){
+function detailHtml(i, inline){
   const d = V.days[i];
-  $('sheetcard').innerHTML = `
-    <h3>${d.w}, ${esc(d.d)}</h3>
+  return `
+    <h3${inline ? ' style="margin:0 0 2px"' : ''}>${d.w}, ${esc(d.d)}</h3>
     <div class="sub">KW ${d.kw}${d.f ? ' · Schulferien' : ''}${d.h ? ' · Feiertag' : ''}</div>
     <div class="kv">${detailRows(V, d).map(([k,val]) => `<span class="k">${esc(k)}</span><span>${esc(val)}</span>`).join('')}</div>
-    ${d.u ? `<div class="kv">${d.u.map(u => `<span class="k">${u[0] ? esc(u[0]) : 'Übergabe'}</span><span>${esc(u[1])}</span>`).join('')}</div>` : ''}
-    ${d.tm ? `<div class="kv">${d.tm.map(t => `<span class="k">${zeichenListe(t[2])} ${esc(t[0])}</span><span>${esc(t[1])}</span>`).join('')}</div>` : ''}
-    ${d.a ? `<div class="kv"><span class="k">Anlass</span><span>${esc(d.a)}</span></div>` : ''}
+    ${d.u ? `<div class="kv">${d.u.map(u => `<span class="k">${u[0] ? esc(u[0]) : 'Übergabe'}</span><span>🚗 ${esc(u[1])}</span>`).join('')}</div>` : ''}
+    ${d.tm ? `<div class="kv">${d.tm.map(t => `<span class="k">${esc(t[0])}</span><span>${zeichenListe(t[2])} ${esc(t[1])}</span>`).join('')}</div>` : ''}
+    ${d.a ? `<div class="kv"><span class="k">Anlass</span><span>${/Geburtstag/.test(d.a) ? '🎂 ' : ''}${esc(d.a)}</span></div>` : ''}
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
-    ${histBlock(d)}
     ${V.contact ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-req="${i}">✉️ Änderung anfragen</button>` : ''}
-    ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" id="editday">✏️ Diesen Tag ändern</button>
-      <button class="btn" style="width:100%;margin-top:8px;padding:11px" id="newtermin">＋ Neuer Termin mit Uhrzeit</button>` : ''}
-    <button id="closesheet">Schließen</button>`;
-  $('sheet').classList.remove('hidden');
-  $('closesheet').onclick = closeDetail;
-  if ($('newtermin')) $('newtermin').onclick = () => { $('editday').onclick(); if ($('tmneu')) $('tmneu').click(); };
-  if ($('editday')) $('editday').onclick = () => {        // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
+    ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-editday="${i}">✏️ Diesen Tag ändern</button>
+      <button class="btn" style="width:100%;margin-top:8px;padding:11px" data-newtermin="${i}">＋ Neuer Termin mit Uhrzeit</button>` : ''}
+    ${inline ? `<details class="howto" style="margin-top:10px"><summary>Verlauf</summary>${histBlock(d)}</details>` : histBlock(d)}`;
+}
+function bindDetail(box, i){
+  const edit = () => {                                    // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
     EDIT = true; SEL = [i, i]; SELSTEP = 2;
     render(ROOT, true); openEditSheet();
-    // nach „Übernehmen“ wieder normal: Tage öffnen Details, Entwurf bleibt unten zum Veröffentlichen
+    // nach „Übernehmen“ wieder normal: Tage zeigen Details, Entwurf bleibt unten zum Veröffentlichen
     $('formok').addEventListener('click', () => setTimeout(() => {
       if ($('sheet').classList.contains('hidden')){ EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); }
     }, 0));
   };
+  const e1 = box.querySelector('[data-editday]'), e2 = box.querySelector('[data-newtermin]');
+  if (e1) e1.onclick = edit;
+  if (e2) e2.onclick = () => { edit(); if ($('tmneu')) $('tmneu').click(); };
+}
+function openDetail(i){                                   // Pop-up (Tabelle, Jahr)
+  $('sheetcard').innerHTML = detailHtml(i, false) + '<button id="closesheet">Schließen</button>';
+  $('sheet').classList.remove('hidden');
+  $('closesheet').onclick = closeDetail;
+  bindDetail($('sheetcard'), i);
+}
+/* Monat: Details des gewählten Tages stehen unter dem Kalender (kein Pop-up) */
+let TAGWAHL = null;
+function zeigeTag(i, scrollen){
+  TAGWAHL = i;
+  document.querySelectorAll('#mgrid .mc').forEach(c => c.style.boxShadow = +c.dataset.i === i ? 'inset 0 0 0 3px var(--accent)' : '');
+  renderTagDetail();
+  if (scrollen && $('tagdetail')){ const r = $('tagdetail').getBoundingClientRect(); if (r.top > innerHeight - 80 || r.top < 0) $('tagdetail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+}
+function renderTagDetail(){
+  const box = $('tagdetail'); if (!box) return;
+  const g = MONTHS[MI];
+  if (TAGWAHL === null || !g || TAGWAHL < g.from || TAGWAHL > g.to){ box.innerHTML = '<p class="small" style="text-align:center;margin:10px 0">Tippe auf einen Tag – die Einzelheiten erscheinen hier.</p>'; return; }
+  box.innerHTML = `<div class="news" style="margin-top:14px">${detailHtml(TAGWAHL, true)}</div>`;
+  bindDetail(box, TAGWAHL);
 }
 function closeDetail(){ $('sheet').classList.add('hidden'); }
 
@@ -1367,7 +1393,7 @@ document.addEventListener('click', e => {
     RUNS = buildRuns(V); renderMonth(); renderYear(); return; }
   const gm = e.target.closest('[data-gm]'); if (gm){ MI = +gm.dataset.gm; renderMonth(); setTab('month'); return; }
   const r = e.target.closest('[data-i]');
-  if (r && V){ if (EDIT && V === ROOT && TAB !== 'year') selectDay(+r.dataset.i); else openDetail(+r.dataset.i); return; }
+  if (r && V){ if (EDIT && V === ROOT && TAB !== 'year') selectDay(+r.dataset.i); else if (r.closest('#mgrid')) zeigeTag(+r.dataset.i, true); else openDetail(+r.dataset.i); return; }
   const rq = e.target.closest('[data-req]'); if (rq && V){ openRequest(+rq.dataset.req); return; }
   const act = e.target.closest('[data-act]'); if (act){ editAction(act.dataset.act); return; }
   const m = e.target.closest('[data-m]'); if (m) document.getElementById(m.dataset.m)?.scrollIntoView({behavior:'smooth', block:'start'});
