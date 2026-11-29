@@ -207,6 +207,7 @@
     if (T.length) {
       const ic = master.reise && master.reise.icon;                            // eigenes Zeichen für P1 (liegt nur verschlüsselt im Plan)
       const icon = typeof ic === 'string' && /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/.test(ic) && ic.length < 40000 ? ic : null;
+      if (N.k5 && views.v5.names && !views.v5.names.k5) views.v5.names = { ...views.v5.names, k5: N.k5 };   // Termine können auch K5 betreffen
       for (const view of TERMIN_VIEWS) {
         const L = T.map(t => ({ ...t, titel: terminTitel(t, view) }));
         views[view].termine = L;
@@ -472,11 +473,14 @@
   // Außerhalb der Hauptansicht: Termine aus Einladungen nur neutral benennen (Entscheidung F1)
   const terminTitel = (t, view) => view !== 'ius' && t.quelle === 'mail' ? (t.art === 'reise' ? 'Dienstreise' : 'Termin') : t.titel;
   // Name zu P1 / P0 aus den Namen der Ansicht (P0 = die andere Person der Hauptansicht)
+  // wer: eine oder mehrere Personen des Haushalts (P0, P1, K4, K5); ältere Einträge haben nur eine Kennung
+  const WER = ['p0', 'p1', 'k4', 'k5'];
+  const werListe = w => { const l = (Array.isArray(w) ? w : [w || 'p1']).filter(x => WER.includes(x)); return l.length ? WER.filter(x => l.includes(x)) : ['p1']; };
   function werName(N, wer) {
     if (!N) return '';
-    if (wer === 'p1') return N.p1 || '';
-    if (wer === 'p0') return (String(N.ius || '').split(/\s*&\s*/).find(x => x && x !== N.p1)) || '';
-    return '';
+    const eins = w => w === 'p1' ? N.p1 || '' : w === 'p0' ? (String(N.ius || '').split(/\s*&\s*/).find(x => x && x !== N.p1)) || ''
+      : w === 'k4' ? N.k4 || '' : w === 'k5' ? N.k5 || '' : '';
+    return werListe(wer).map(eins).filter(Boolean).join(' & ');
   }
   const terminZeit = r => {
     const kurz = tag => tag.split('-').reverse().join('.').slice(0, 6);
@@ -502,7 +506,7 @@
     return (liste || []).filter(r => r.von.tag <= tag && r.bis.tag >= tag).map(r => {
       const erster = r.von.tag === tag, letzter = r.bis.tag === tag;
       const zeit = r.von.ganz ? 'ganztägig' : erster && letzter ? `${r.von.uhr}–${r.bis.uhr}` : erster ? `ab ${r.von.uhr}` : letzter ? `bis ${r.bis.uhr}` : 'ganztägig';
-      return [zeit, r.titel, r.wer || 'p1'];
+      return [zeit, r.titel, werListe(r.wer)];
     });
   }
   const reisenAmTag = termineAmTag;     // alter Name
@@ -511,5 +515,5 @@
   root.PlannerCore = { buildICS, revNum, WT, FEIERTAGE, ALLGEMEIN, parts, parseDate, fmt, isoWeek, validate, deriveViews,
     b64enc, b64dec, normPin, rawKeyFromPin, decryptVault, buildVault, expandRoot, diffRows,
     serverLoad, serverSave, serverLogin, tokenExp, reiseZeit, reiseEinarbeiten, reisenAmTag, reiseVerlauf,
-    termineVon, terminVerlauf, termineAmTag, terminTitel, werName, sortiereTermine, TERMIN_VIEWS };
+    termineVon, terminVerlauf, termineAmTag, terminTitel, werName, werListe, sortiereTermine, TERMIN_VIEWS };
 })(typeof window !== 'undefined' ? window : globalThis);

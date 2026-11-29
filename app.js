@@ -198,12 +198,14 @@ function monthsOf(v){
 /* Termin/Anlass: alles außer Geburtstagen (eigenes Symbol) und gesetzlichen Feiertagen (rote Zahl) */
 const isTermin = x => !/Geburtstag/.test(x) && !PlannerCore.FEIERTAGE.includes(x) && x !== 'Ostern';
 /* Zeichen für Termine mit Uhrzeit: P1 = eigenes Bild (verschlüsselt im Plan) bzw. ✈️, P0 = 🦄 */
-const zeichen = wer => wer === 'p0' ? '🦄' : V && V.reiseIcon ? `<img src="${esc(V.reiseIcon)}" alt="Termin" style="height:1em;width:auto;vertical-align:-.12em">` : '✈️';
+const zeichen = wer => wer === 'p0' ? '🦄' : wer === 'k4' ? '⭐' : wer === 'k5' ? '🌙'
+  : V && V.reiseIcon ? `<img src="${esc(V.reiseIcon)}" alt="Termin" style="height:1em;width:auto;vertical-align:-.12em">` : '✈️';
+const zeichenListe = wer => PlannerCore.werListe(wer).map(zeichen).join('');
 function icons(d){
   let s = '';
   if (/Geburtstag/.test(d.a)) s += '🎂';
   if (PlannerCore.parts(d.a).some(isTermin)) s += '📌';
-  if (d.tm) [...new Set(d.tm.map(t => t[2]))].forEach(w => { s += zeichen(w); });
+  if (d.tm) [...new Set(d.tm.flatMap(t => t[2]))].sort((a, b) => ['p0', 'p1', 'k4', 'k5'].indexOf(a) - ['p0', 'p1', 'k4', 'k5'].indexOf(b)).forEach(w => { s += zeichen(w); });
   if (d.u && d.u.some(u => u[2] !== 'visit')) s += '🚗';
   else if (d.u) s += '👋';
   return s;
@@ -323,7 +325,7 @@ function openDetail(i){
     <div class="sub">KW ${d.kw}${d.f ? ' · Schulferien' : ''}${d.h ? ' · Feiertag' : ''}</div>
     <div class="kv">${detailRows(V, d).map(([k,val]) => `<span class="k">${esc(k)}</span><span>${esc(val)}</span>`).join('')}</div>
     ${d.u ? `<div class="kv">${d.u.map(u => `<span class="k">${u[0] ? esc(u[0]) : 'Übergabe'}</span><span>${esc(u[1])}</span>`).join('')}</div>` : ''}
-    ${d.tm ? `<div class="kv">${d.tm.map(t => `<span class="k">${zeichen(t[2])} ${esc(t[0])}</span><span>${esc(t[1])}</span>`).join('')}</div>` : ''}
+    ${d.tm ? `<div class="kv">${d.tm.map(t => `<span class="k">${zeichenListe(t[2])} ${esc(t[0])}</span><span>${esc(t[1])}</span>`).join('')}</div>` : ''}
     ${d.a ? `<div class="kv"><span class="k">Anlass</span><span>${esc(d.a)}</span></div>` : ''}
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
     ${histBlock(d)}
@@ -721,7 +723,7 @@ function openEditSheet(){
     if (!$('tmbox')) return;
     const L = alleAmTag();
     $('tmbox').innerHTML = `<label class="l">Termine mit Uhrzeit (sehen ${esc(NM.ius)}, ${esc(NM.k4)}${NM.k5 ? ' und ' + esc(NM.k5) : ''})</label>
-      ${L.length ? L.map(t => `<div class="er"><span class="k">${zeichen(t.wer)} ${esc(zeitText(t))}</span><span>${esc(t.titel)}
+      ${L.length ? L.map(t => `<div class="er"><span class="k">${zeichenListe(t.wer)} ${esc(zeitText(t))}</span><span>${esc(t.titel)}
         ${t.quelle === 'hand' ? `<button type="button" class="btn" data-tmedit="${esc(t.uid)}">Ändern</button> <button type="button" class="btn" data-tmdel="${esc(t.uid)}">Löschen</button>` : '<span class="small">(aus Einladung – Änderung über Outlook)</span>'}</span></div>`).join('') : '<p class="small">Keine.</p>'}
       <div id="tmform"></div>
       <button type="button" class="btn" id="tmneu">+ Termin</button>`;
@@ -730,10 +732,12 @@ function openEditSheet(){
     $('tmbox').querySelectorAll('[data-tmdel]').forEach(b => b.onclick = () => { TF = TF.filter(t => t.uid !== b.dataset.tmdel); zeigeTermine(); });
   };
   const terminFormular = alt => {
-    const w0 = alt ? alt.wer : 'p0', p0 = PlannerCore.werName(PUB.names, 'p0') || 'P0', p1 = PlannerCore.werName(PUB.names, 'p1') || 'P1';
+    const w0 = alt ? PlannerCore.werListe(alt.wer) : ['p0'];
+    const personen = ['p0', 'p1', 'k4', 'k5'].map(w => [w, PlannerCore.werName(PUB.names, w)]).filter(([, n]) => n);
     $('tmneu').style.display = 'none';
     $('tmform').innerHTML = `<div class="pubbox">
-      <div class="er"><span class="k">Wer</span><span class="opt" id="tm_wer"><button type="button" data-v="p1" class="${w0 === 'p1' ? 'on' : ''}">${esc(p1)}</button><button type="button" data-v="p0" class="${w0 === 'p0' ? 'on' : ''}">${esc(p0)}</button></span></div>
+      <div class="er"><span class="k">Wer</span><span class="opt" id="tm_wer">${personen.map(([w, n]) => `<button type="button" data-v="${w}" class="${w0.includes(w) ? 'on' : ''}">${zeichen(w)} ${esc(n)}</button>`).join('')}</span></div>
+      <p class="small" style="margin:2px 0 0">Mehrere antippen, wenn es mehrere betrifft.</p>
       <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
       <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
       <div style="display:grid;grid-template-columns:2.6em minmax(0,1.6fr) minmax(0,1fr);gap:6px;align-items:center;margin-top:8px">
@@ -741,18 +745,18 @@ function openEditSheet(){
         <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="min-width:0;width:100%"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="min-width:0;width:100%;font:inherit;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8"></div>
       <div class="msg err" id="tm_msg"></div>
       <div class="sheetbtns"><button type="button" class="btn pri" id="tm_ok">Termin übernehmen</button><button type="button" class="btn" id="tm_ab">Abbrechen</button></div></div>`;
-    let wer = w0;
-    $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { wer = b.dataset.v; $('tm_wer').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+    const wer = new Set(w0);
+    $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { if (wer.has(b.dataset.v)) wer.delete(b.dataset.v); else wer.add(b.dataset.v); b.classList.toggle('on', wer.has(b.dataset.v)); });
     const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
     $('tm_titel').focus();
     $('tm_ab').onclick = () => { $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
     $('tm_ok').onclick = () => {
       const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = $('tm_vu').value, bu = $('tm_bu').value;
-      const fehler = !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
+      const fehler = !wer.size ? 'Bitte mindestens eine Person wählen.' : !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
         : !ganz && (!vu || !bu) ? 'Bitte Anfangs- und Endzeit angeben (oder „ganztägig“).' : !ganz && vt === bt && bu <= vu ? 'Die Endzeit liegt vor der Anfangszeit.' : '';
       if (fehler){ $('tm_msg').textContent = fehler; return; }
-      const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer, art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
+      const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer: PlannerCore.werListe([...wer]), art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
         von: ganz ? { tag: vt, ganz: true } : { tag: vt, uhr: vu }, bis: ganz ? { tag: bt, ganz: true } : { tag: bt, uhr: bu } };
       TF = PlannerCore.sortiereTermine([...TF.filter(x => x.uid !== t.uid), t]);
       zeigeTermine();
