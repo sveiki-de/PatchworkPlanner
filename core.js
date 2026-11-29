@@ -305,12 +305,16 @@
     } else {
       runs(d => d.s === 'M', () => `${N.k4} bei dir`, 'da');
     }
-    (TERMIN_VIEWS.includes(v.view) ? v.termine || [] : []).forEach(r => {
+    // Kalender-Abos liegen unverschlüsselt bei Dritten (Gists, Kalenderdienste): Termine nur neutral („Termin“ / „Dienstreise“ + wer),
+    // Titel nur im verschlüsselten Planer; Termine eines Kindes nur im eigenen Abo (K4 = v5, K5 = v4) – Entscheidung 29.11.2026
+    const eigenesKind = { v5: 'k4', v4: 'k5' }[v.view];
+    const imAbo = r => { if (!eigenesKind) return true; const w = werListe(r.wer); return w.includes(eigenesKind) || w.includes('p0') || w.includes('p1'); };
+    (TERMIN_VIEWS.includes(v.view) ? v.termine || [] : []).filter(imAbo).forEach(r => {
       const tz = x => x.tag.replace(/-/g, '') + 'T' + x.uhr.replace(':', '') + '00';
       out.push(['BEGIN:VEVENT', `UID:termin-${hash(r.uid)}@patchworkplanner`, `DTSTAMP:${stamp}`,
         ...(r.von.ganz ? [`DTSTART;VALUE=DATE:${r.von.tag.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${tagPlus(r.bis.tag, 1).replace(/-/g, '')}`]
           : [`DTSTART;TZID=Europe/Berlin:${tz(r.von)}`, `DTEND;TZID=Europe/Berlin:${tz(r.bis.uhr ? r.bis : r.von)}`]),
-        `SUMMARY:${esc(r.titel + (werName(N, r.wer) ? ` (${werName(N, r.wer)})` : ''))}`, 'END:VEVENT']);
+        `SUMMARY:${esc((r.art === 'reise' ? 'Dienstreise' : 'Termin') + (werName(N, r.wer) ? ` (${werName(N, r.wer)})` : ''))}`, 'END:VEVENT']);
     });
     runs(d => !!d.f, () => 'Schulferien', 'ferien');
     // Anlässe (gleiche an Folgetagen zusammengefasst)
