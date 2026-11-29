@@ -187,7 +187,12 @@
       }
       if (('f' in n || 'f' in o) && !!o.f !== !!n.f) out.push(n.f ? 'als Schulferien markiert' : 'Schulferien-Markierung entfernt');
       if (view === 'ius' && ('c' in n || 'c' in o) && (o.c || '') !== (n.c || '')) out.push('Notiz geändert');
-      if (view === 'ius' && e.r) out.push(String(e.r));                      // Dienstreisen: nur Hauptansicht
+      if (view === 'ius' && e.r) out.push(String(e.r));                      // ältere Reise-Einträge: nur Hauptansicht
+      if (e.tm && TERMIN_VIEWS.includes(view)) {                             // Termine mit Uhrzeit: Haushalt (Haupt, K4, K5)
+        const m = e.tm, titel = terminTitel(m, view), wer = werName(N, m.wer);
+        const was = m.art === 'reise' ? 'Dienstreise' : 'Termin';
+        out.push(`${wer ? wer + ': ' : ''}${was} ${m.aktion}: „${titel}“${m.zeit ? ` (${m.zeit})` : ''}`);
+      }
       if ((view === 'ius' || view === 'v2') && ('x' in n || 'x' in o) && (o.x || '') !== (n.x || '')) out.push('Abholen/Bringen angepasst');
       return out.join('; ');
     };
@@ -197,13 +202,17 @@
       const vl = (histByDay[day.d] || []).map(e => [e.t, e.by || '', histText(view, e)]).filter(x => x[2]).reverse();
       if (vl.length) day.vl = vl;
     });
-    // Dienstreisen: nur Hauptansicht (nie in v2–v6)
-    const R = master.reisen || [];
-    if (R.length) {
-      views.ius.reisen = R;
-      const ic = master.reise && master.reise.icon;                            // eigenes Reise-Zeichen (liegt nur verschlüsselt im Plan)
-      if (typeof ic === 'string' && /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/.test(ic) && ic.length < 40000) views.ius.reiseIcon = ic;
-      views.ius.days.forEach(day => { const rr = reisenAmTag(R, day.d.split('.').reverse().join('-')); if (rr.length) day.r = rr; });
+    // Termine mit Uhrzeit (inkl. Dienstreisen): nur Haushalt – Hauptansicht, K4 (v5), K5 (v4); nie P2, P3, K1
+    const T = termineVon(master);
+    if (T.length) {
+      const ic = master.reise && master.reise.icon;                            // eigenes Zeichen für P1 (liegt nur verschlüsselt im Plan)
+      const icon = typeof ic === 'string' && /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/.test(ic) && ic.length < 40000 ? ic : null;
+      for (const view of TERMIN_VIEWS) {
+        const L = T.map(t => ({ ...t, titel: terminTitel(t, view) }));
+        views[view].termine = L;
+        if (icon) views[view].reiseIcon = icon;
+        views[view].days.forEach(day => { const tt = termineAmTag(L, day.d.split('.').reverse().join('-')); if (tt.length) day.tm = tt; });
+      }
     }
     views.ius.others = { v2: views.v2, v3: views.v3, v4: views.v4, v5: views.v5, v6: views.v6 };
     return views;
@@ -295,12 +304,12 @@
     } else {
       runs(d => d.s === 'M', () => `${N.k4} bei dir`, 'da');
     }
-    if (v.view === 'ius') (v.reisen || []).forEach(r => {
+    (TERMIN_VIEWS.includes(v.view) ? v.termine || [] : []).forEach(r => {
       const tz = x => x.tag.replace(/-/g, '') + 'T' + x.uhr.replace(':', '') + '00';
-      out.push(['BEGIN:VEVENT', `UID:reise-${hash(r.uid)}@patchworkplanner`, `DTSTAMP:${stamp}`,
+      out.push(['BEGIN:VEVENT', `UID:termin-${hash(r.uid)}@patchworkplanner`, `DTSTAMP:${stamp}`,
         ...(r.von.ganz ? [`DTSTART;VALUE=DATE:${r.von.tag.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${tagPlus(r.bis.tag, 1).replace(/-/g, '')}`]
           : [`DTSTART;TZID=Europe/Berlin:${tz(r.von)}`, `DTEND;TZID=Europe/Berlin:${tz(r.bis.uhr ? r.bis : r.von)}`]),
-        `SUMMARY:${esc(r.titel)}`, 'END:VEVENT']);
+        `SUMMARY:${esc(r.titel + (werName(N, r.wer) ? ` (${werName(N, r.wer)})` : ''))}`, 'END:VEVENT']);
     });
     runs(d => !!d.f, () => 'Schulferien', 'ferien');
     // Anlässe (gleiche an Folgetagen zusammengefasst)
@@ -447,36 +456,60 @@
       let bis = reiseZeit(t.ende) || von;
       if (von.ganz && bis.ganz && bis.tag > von.tag) bis = { ...bis, tag: tagPlus(bis.tag, -1) };   // Ende bei Ganztägigem ist der Folgetag
       if (bis.tag < von.tag) bis = von;
-      const r = { uid: String(t.uid).slice(0, 300), seq, titel: String(t.titel || 'Dienstreise').replace(/^\s*(Abgesagt|Abgesagt|Canceled|Cancelled|Aktualisiert|Updated)\s*:\s*/i, '').slice(0, 200) || 'Dienstreise', von, bis };
+      const r = { uid: String(t.uid).slice(0, 300), quelle: 'mail', wer: 'p1', art: 'reise', seq, titel: String(t.titel || 'Dienstreise').replace(/^\s*(Abgesagt|Abgesagt|Canceled|Cancelled|Aktualisiert|Updated)\s*:\s*/i, '').slice(0, 200) || 'Dienstreise', von, bis };
       if (i >= 0) out[i] = r; else out.push(r);
     }
     return out.sort((a, b) => (a.von.tag + (a.von.uhr || '')).localeCompare(b.von.tag + (b.von.uhr || '')));
   }
-  /* Verlaufseinträge für geänderte Reisen (nur Hauptansicht): neu, geändert, abgesagt */
-  function reiseVerlauf(alt, neu, t, by) {
-    const de = tag => tag.split('-').reverse().join('.');
-    const kurz = tag => de(tag).slice(0, 6);
-    const zeit = r => r.von.ganz ? (r.von.tag === r.bis.tag ? `${kurz(r.von.tag)} ganztägig` : `${kurz(r.von.tag)}–${kurz(r.bis.tag)} ganztägig`)
+  /* ---------- Termine mit Uhrzeit (Bauplan_Termine_mit_Uhrzeit.md) ----------
+     master.termine = [{ uid, quelle: 'mail'|'hand', wer: 'p1'|'p0', art: 'reise'|'abwesend', titel, von, bis, seq }]
+     Ältere Pläne haben nur master.reisen (Dienstreisen per Mail) – die gelten als Termine von P1. */
+  const TERMIN_VIEWS = ['ius', 'v4', 'v5'];
+  function termineVon(m) {
+    if (m && Array.isArray(m.termine)) return m.termine;
+    return ((m && m.reisen) || []).map(r => ({ quelle: 'mail', wer: 'p1', art: 'reise', ...r }));
+  }
+  // Außerhalb der Hauptansicht: Termine aus Einladungen nur neutral benennen (Entscheidung F1)
+  const terminTitel = (t, view) => view !== 'ius' && t.quelle === 'mail' ? (t.art === 'reise' ? 'Dienstreise' : 'Termin') : t.titel;
+  // Name zu P1 / P0 aus den Namen der Ansicht (P0 = die andere Person der Hauptansicht)
+  function werName(N, wer) {
+    if (!N) return '';
+    if (wer === 'p1') return N.p1 || '';
+    if (wer === 'p0') return (String(N.ius || '').split(/\s*&\s*/).find(x => x && x !== N.p1)) || '';
+    return '';
+  }
+  const terminZeit = r => {
+    const kurz = tag => tag.split('-').reverse().join('.').slice(0, 6);
+    return r.von.ganz ? (r.von.tag === r.bis.tag ? `${kurz(r.von.tag)} ganztägig` : `${kurz(r.von.tag)}–${kurz(r.bis.tag)} ganztägig`)
       : r.von.tag === r.bis.tag ? `${kurz(r.von.tag)} ${r.von.uhr}–${r.bis.uhr}` : `${kurz(r.von.tag)} ${r.von.uhr} – ${kurz(r.bis.tag)} ${r.bis.uhr}`;
+  };
+  /* Verlaufseinträge für geänderte Termine: neu, geändert, abgesagt/gelöscht (Text entsteht je Ansicht in histText) */
+  function terminVerlauf(alt, neu, t, by) {
+    const de = tag => tag.split('-').reverse().join('.');
+    const info = (r, aktion, zeit) => ({ aktion, titel: r.titel, zeit, quelle: r.quelle, art: r.art, wer: r.wer });
     const A = {}, out = []; (alt || []).forEach(r => { A[r.uid] = r; });
     (neu || []).forEach(r => {
       const a = A[r.uid]; delete A[r.uid];
-      if (!a) out.push({ t, d: de(r.von.tag), by, r: `Dienstreise neu: „${r.titel}“ (${zeit(r)})` });
-      else if (JSON.stringify([a.titel, a.von, a.bis]) !== JSON.stringify([r.titel, r.von, r.bis])) out.push({ t, d: de(r.von.tag), by, r: `Dienstreise geändert: „${r.titel}“ (${zeit(r)})` });
+      if (!a) out.push({ t, d: de(r.von.tag), by, tm: info(r, 'neu', terminZeit(r)) });
+      else if (JSON.stringify([a.titel, a.von, a.bis, a.wer]) !== JSON.stringify([r.titel, r.von, r.bis, r.wer])) out.push({ t, d: de(r.von.tag), by, tm: info(r, 'geändert', terminZeit(r)) });
     });
-    Object.values(A).forEach(a => out.push({ t, d: de(a.von.tag), by, r: `Dienstreise abgesagt: „${a.titel}“` }));
+    Object.values(A).forEach(a => out.push({ t, d: de(a.von.tag), by, tm: info(a, a.quelle === 'mail' ? 'abgesagt' : 'gelöscht', '') }));
     return out;
   }
-  /* Reisen an einem Tag (JJJJ-MM-TT) als [Zeit, Titel] für die Anzeige */
-  function reisenAmTag(reisen, tag) {
-    return (reisen || []).filter(r => r.von.tag <= tag && r.bis.tag >= tag).map(r => {
+  const reiseVerlauf = terminVerlauf;   // alter Name
+  /* Termine an einem Tag (JJJJ-MM-TT) als [Zeit, Titel, wer] für die Anzeige */
+  function termineAmTag(liste, tag) {
+    return (liste || []).filter(r => r.von.tag <= tag && r.bis.tag >= tag).map(r => {
       const erster = r.von.tag === tag, letzter = r.bis.tag === tag;
       const zeit = r.von.ganz ? 'ganztägig' : erster && letzter ? `${r.von.uhr}–${r.bis.uhr}` : erster ? `ab ${r.von.uhr}` : letzter ? `bis ${r.bis.uhr}` : 'ganztägig';
-      return [zeit, r.titel];
+      return [zeit, r.titel, r.wer || 'p1'];
     });
   }
+  const reisenAmTag = termineAmTag;     // alter Name
+  const sortiereTermine = l => l.slice().sort((a, b) => (a.von.tag + (a.von.uhr || '')).localeCompare(b.von.tag + (b.von.uhr || '')));
 
   root.PlannerCore = { buildICS, revNum, WT, FEIERTAGE, ALLGEMEIN, parts, parseDate, fmt, isoWeek, validate, deriveViews,
     b64enc, b64dec, normPin, rawKeyFromPin, decryptVault, buildVault, expandRoot, diffRows,
-    serverLoad, serverSave, serverLogin, tokenExp, reiseZeit, reiseEinarbeiten, reisenAmTag, reiseVerlauf };
+    serverLoad, serverSave, serverLogin, tokenExp, reiseZeit, reiseEinarbeiten, reisenAmTag, reiseVerlauf,
+    termineVon, terminVerlauf, termineAmTag, terminTitel, werName, sortiereTermine, TERMIN_VIEWS };
 })(typeof window !== 'undefined' ? window : globalThis);

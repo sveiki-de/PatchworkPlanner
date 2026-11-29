@@ -197,12 +197,13 @@ function monthsOf(v){
 }
 /* Termin/Anlass: alles außer Geburtstagen (eigenes Symbol) und gesetzlichen Feiertagen (rote Zahl) */
 const isTermin = x => !/Geburtstag/.test(x) && !PlannerCore.FEIERTAGE.includes(x) && x !== 'Ostern';
-const reiseZeichen = () => V && V.reiseIcon ? `<img src="${esc(V.reiseIcon)}" alt="Reise" style="height:1em;width:auto;vertical-align:-.12em">` : '✈️';
+/* Zeichen für Termine mit Uhrzeit: P1 = eigenes Bild (verschlüsselt im Plan) bzw. ✈️, P0 = 🦄 */
+const zeichen = wer => wer === 'p0' ? '🦄' : V && V.reiseIcon ? `<img src="${esc(V.reiseIcon)}" alt="Termin" style="height:1em;width:auto;vertical-align:-.12em">` : '✈️';
 function icons(d){
   let s = '';
   if (/Geburtstag/.test(d.a)) s += '🎂';
   if (PlannerCore.parts(d.a).some(isTermin)) s += '📌';
-  if (d.r) s += reiseZeichen();
+  if (d.tm) [...new Set(d.tm.map(t => t[2]))].forEach(w => { s += zeichen(w); });
   if (d.u && d.u.some(u => u[2] !== 'visit')) s += '🚗';
   else if (d.u) s += '👋';
   return s;
@@ -322,7 +323,7 @@ function openDetail(i){
     <div class="sub">KW ${d.kw}${d.f ? ' · Schulferien' : ''}${d.h ? ' · Feiertag' : ''}</div>
     <div class="kv">${detailRows(V, d).map(([k,val]) => `<span class="k">${esc(k)}</span><span>${esc(val)}</span>`).join('')}</div>
     ${d.u ? `<div class="kv">${d.u.map(u => `<span class="k">${u[0] ? esc(u[0]) : 'Übergabe'}</span><span>${esc(u[1])}</span>`).join('')}</div>` : ''}
-    ${d.r ? `<div class="kv">${d.r.map(r => `<span class="k">${reiseZeichen()} ${esc(r[0])}</span><span>${esc(r[1])}</span>`).join('')}</div>` : ''}
+    ${d.tm ? `<div class="kv">${d.tm.map(t => `<span class="k">${zeichen(t[2])} ${esc(t[0])}</span><span>${esc(t[1])}</span>`).join('')}</div>` : ''}
     ${d.a ? `<div class="kv"><span class="k">Anlass</span><span>${esc(d.a)}</span></div>` : ''}
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
     ${histBlock(d)}
@@ -604,6 +605,7 @@ function initEdit(v){
   PUB = clone(v.master); DRAFT = clone(v.master); NOTICE = '';
   try {
     const d = JSON.parse(store.get(DRAFT_KEY) || 'null');
+    if (d && Array.isArray(d.termine)) setzeHandTermine(DRAFT, d.termine);
     if (d && d.rows){
       let n = 0;
       DRAFT.rows.forEach((r, i) => { const x = d.rows[r.d]; if (x){ DRAFT.rows[i] = { ...r, ...x, d: r.d }; n++; } });
@@ -612,12 +614,20 @@ function initEdit(v){
   } catch(e){}
   applyDraft(false);
 }
+/* Termine von Hand im Entwurf (Termine aus Einladungen ändern sich nur über Outlook) */
+const handTermine = m => PlannerCore.termineVon(m).filter(t => t.quelle === 'hand');
+const termineGeaendert = () => !!(DRAFT && PUB) && JSON.stringify(handTermine(DRAFT)) !== JSON.stringify(handTermine(PUB));
+function setzeHandTermine(m, hand){
+  m.termine = PlannerCore.sortiereTermine([...PlannerCore.termineVon(m).filter(t => t.quelle !== 'hand'), ...hand]);
+  delete m.reisen;
+}
 function rowEq(a, b){ return a.k === b.k && a.s === b.s && (a.a || '') === (b.a || '') && (a.c || '') === (b.c || '') && !!a.f === !!b.f; }
 function applyDraft(save = true){
   CHG = new Set();
   const rows = {};
   DRAFT.rows.forEach((r, i) => { if (!rowEq(r, PUB.rows[i])){ CHG.add(i); rows[r.d] = { f:r.f, k:r.k, s:r.s, a:r.a || '', c:r.c || '' }; } });
-  if (save){ if (CHG.size) store.set(JSON.stringify({ rev: VAULT.rev, rows }), DRAFT_KEY); else store.del(DRAFT_KEY); }
+  const tg = termineGeaendert();
+  if (save){ if (CHG.size || tg) store.set(JSON.stringify({ rev: VAULT.rev, rows, ...(tg ? { termine: handTermine(DRAFT) } : {}) }), DRAFT_KEY); else store.del(DRAFT_KEY); }
   const vs = PlannerCore.deriveViews({ ...DRAFT, stand: PUB.stand, changes: PUB.changes });
   const keys = ROOT.keys, master = ROOT.master;
   Object.assign(ROOT, vs.ius, { master, keys });
@@ -630,7 +640,8 @@ function selectDay(i){
   renderMonth(); renderTable(V); renderEditBar();
 }
 function renderEditBar(){
-  const show = ROOT && ROOT.master && V === ROOT && (EDIT || CHG.size);
+  const tg = termineGeaendert();
+  const show = ROOT && ROOT.master && V === ROOT && (EDIT || CHG.size || tg);
   $('editbar').classList.toggle('hidden', !show); document.body.classList.toggle('withbar', !!show);
   if (!show) return;
   const D = V.days; let h = '';
@@ -640,7 +651,7 @@ function renderEditBar(){
         <button class="btn pri" data-act="edit">Ändern</button><button class="btn" data-act="clearsel">Aufheben</button></div>`
       : `<div class="ln"><span class="grow">Tippe auf einen Tag – für einen Zeitraum auf den ersten und dann auf den letzten Tag (auch über Monate hinweg).</span><button class="btn" data-act="done">Fertig</button></div>`;
   }
-  if (CHG.size) h += `<div class="ln"><span class="grow draft">${CHG.size} ${CHG.size === 1 ? 'Tag' : 'Tage'} geändert – noch nicht veröffentlicht</span>
+  if (CHG.size || tg) h += `<div class="ln"><span class="grow draft">${[CHG.size ? `${CHG.size} ${CHG.size === 1 ? 'Tag' : 'Tage'}` : '', tg ? 'Termine' : ''].filter(Boolean).join(' und ')} geändert – noch nicht veröffentlicht</span>
       <button class="btn pri" data-act="publish">Veröffentlichen</button><button class="btn" data-act="discard">Verwerfen</button>${!EDIT ? '<button class="btn" data-act="startedit">Weiter bearbeiten</button>' : ''}</div>`;
   $('editbarin').innerHTML = h;
 }
@@ -650,7 +661,7 @@ function editAction(a){
   else if (a === 'startedit'){ EDIT = true; setTab('month'); render(ROOT, true); }
   else if (a === 'edit') openEditSheet();
   else if (a === 'discard'){
-    $('sheetcard').innerHTML = `<h3>Entwurf verwerfen?</h3><p>Alle ${CHG.size} noch nicht veröffentlichten Änderungen gehen verloren.</p>
+    $('sheetcard').innerHTML = `<h3>Entwurf verwerfen?</h3><p>Alle noch nicht veröffentlichten Änderungen gehen verloren.</p>
       <div class="sheetbtns"><button class="btn pri" data-act="discardyes">Ja, verwerfen</button><button class="btn" data-act="close">Abbrechen</button></div>`;
     $('sheet').classList.remove('hidden');
   }
@@ -658,7 +669,7 @@ function editAction(a){
   else if (a === 'close') closeDetail();
   else if (a === 'publish') openPublishSheet();
   else if (a === 'token') openTokenSheet(false);
-  else if (a === 'login') openLoginSheet(CHG.size > 0);
+  else if (a === 'login') openLoginSheet(CHG.size > 0 || termineGeaendert());
   else if (a === 'reload') location.reload();
 }
 
@@ -681,6 +692,7 @@ function openEditSheet(){
       <input type="text" id="ea" value="${single ? esc(rows[0].a || '') : ''}" placeholder="${single ? 'z. B. Geburtstag, Urlaub …' : 'wird an allen Tagen ergänzt – bestehende Anlässe bleiben'}">
       ${single ? `<label class="l" for="ec">Notiz (nur für euch sichtbar)</label><textarea id="ec">${esc(rows[0].c || '')}</textarea>` : ''}
       <p class="small">Mehrere Anlässe an einem Tag mit „ · “ trennen. Übergaben (Abholen/Bringen) passen sich automatisch an.</p>
+      ${single ? '<div id="tmbox"></div>' : ''}
     </div>
     <div class="sheetbtns"><button class="btn pri" id="formok">Übernehmen</button><button class="btn" data-act="close">Abbrechen</button></div>`;
   $('sheet').classList.remove('hidden');
@@ -697,7 +709,54 @@ function openEditSheet(){
       const mx = box.parentElement.querySelector('.mixed'); if (mx) mx.remove();
     });
   });
+  // Termine mit Uhrzeit: Arbeitskopie, wird erst mit „Übernehmen“ in den Entwurf geschrieben
+  let TF = clone(handTermine(DRAFT));
+  const tag = D[a].d.split('.').reverse().join('-');
+  const alleAmTag = () => PlannerCore.sortiereTermine([...PlannerCore.termineVon(DRAFT).filter(t => t.quelle !== 'hand'), ...TF]).filter(t => t.von.tag <= tag && t.bis.tag >= tag);
+  const zeitText = t => t.von.ganz ? (t.von.tag === t.bis.tag ? 'ganztägig' : `bis ${t.bis.tag.split('-').reverse().join('.').slice(0, 6)}, ganztägig`)
+    : t.von.tag === t.bis.tag ? `${t.von.uhr}–${t.bis.uhr}` : `${t.von.tag.split('-').reverse().join('.').slice(0, 6)} ${t.von.uhr} – ${t.bis.tag.split('-').reverse().join('.').slice(0, 6)} ${t.bis.uhr}`;
+  const zeigeTermine = () => {
+    if (!$('tmbox')) return;
+    const L = alleAmTag();
+    $('tmbox').innerHTML = `<label class="l">Termine mit Uhrzeit (sehen ${esc(NM.ius)}, ${esc(NM.k4)}${NM.k5 ? ' und ' + esc(NM.k5) : ''})</label>
+      ${L.length ? L.map(t => `<div class="er"><span class="k">${zeichen(t.wer)} ${esc(zeitText(t))}</span><span>${esc(t.titel)}
+        ${t.quelle === 'hand' ? `<button type="button" class="btn" data-tmedit="${esc(t.uid)}">Ändern</button> <button type="button" class="btn" data-tmdel="${esc(t.uid)}">Löschen</button>` : '<span class="small">(aus Einladung – Änderung über Outlook)</span>'}</span></div>`).join('') : '<p class="small">Keine.</p>'}
+      <div id="tmform"></div>
+      <button type="button" class="btn" id="tmneu">+ Termin</button>`;
+    $('tmneu').onclick = () => terminFormular(null);
+    $('tmbox').querySelectorAll('[data-tmedit]').forEach(b => b.onclick = () => terminFormular(TF.find(t => t.uid === b.dataset.tmedit)));
+    $('tmbox').querySelectorAll('[data-tmdel]').forEach(b => b.onclick = () => { TF = TF.filter(t => t.uid !== b.dataset.tmdel); zeigeTermine(); });
+  };
+  const terminFormular = alt => {
+    const w0 = alt ? alt.wer : 'p1', p0 = PlannerCore.werName(PUB.names, 'p0') || 'P0', p1 = PlannerCore.werName(PUB.names, 'p1') || 'P1';
+    $('tmneu').style.display = 'none';
+    $('tmform').innerHTML = `<div class="pubbox">
+      <div class="er"><span class="k">Wer</span><span class="opt" id="tm_wer"><button type="button" data-v="p1" class="${w0 === 'p1' ? 'on' : ''}">${esc(p1)}</button><button type="button" data-v="p0" class="${w0 === 'p0' ? 'on' : ''}">${esc(p0)}</button></span></div>
+      <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
+      <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
+      <div class="er"><span class="k">Von</span><span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}"> <input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}"></span></div>
+      <div class="er"><span class="k">Bis</span><span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}"> <input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}"></span></div>
+      <div class="msg err" id="tm_msg"></div>
+      <div class="sheetbtns"><button type="button" class="btn pri" id="tm_ok">Termin übernehmen</button><button type="button" class="btn" id="tm_ab">Abbrechen</button></div></div>`;
+    let wer = w0;
+    $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { wer = b.dataset.v; $('tm_wer').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
+    const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.display = $('tm_bu').style.display = g ? 'none' : ''; };
+    $('tm_ganz').onchange = zeiten; zeiten();
+    $('tm_ab').onclick = () => { $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
+    $('tm_ok').onclick = () => {
+      const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = $('tm_vu').value, bu = $('tm_bu').value;
+      const fehler = !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
+        : !ganz && (!vu || !bu) ? 'Bitte Anfangs- und Endzeit angeben (oder „ganztägig“).' : !ganz && vt === bt && bu <= vu ? 'Die Endzeit liegt vor der Anfangszeit.' : '';
+      if (fehler){ $('tm_msg').textContent = fehler; return; }
+      const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer, art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
+        von: ganz ? { tag: vt, ganz: true } : { tag: vt, uhr: vu }, bis: ganz ? { tag: bt, ganz: true } : { tag: bt, uhr: bu } };
+      TF = PlannerCore.sortiereTermine([...TF.filter(x => x.uid !== t.uid), t]);
+      zeigeTermine();
+    };
+  };
+  zeigeTermine();
   $('formok').onclick = () => {
+    if (single) setzeHandTermine(DRAFT, TF);
     const anl = $('ea').value.trim(), note = single ? $('ec').value.trim() : null;
     for (let i = a; i <= b; i++){
       const r = DRAFT.rows[i];
@@ -712,7 +771,11 @@ function openEditSheet(){
 
 /* --- Unterschiede beschreiben --- */
 function describeChanges(){
-  const D = V.days, out = { amj: [], k4: [], other: [] };
+  const D = V.days, out = { amj: [], k4: [], other: [], termine: [] };
+  PlannerCore.terminVerlauf(handTermine(PUB), handTermine(DRAFT), '', '').forEach(e => {
+    const w = PlannerCore.werName(PUB.names, e.tm.wer);
+    out.termine.push(`${w ? w + ': ' : ''}${e.tm.titel} ${e.tm.aktion}${e.tm.zeit ? ` (${e.tm.zeit})` : ''}`);
+  });
   const where = c => c === 'I' ? 'bei ' + NM.p1 : 'bei ' + NM.p2;
   const idx = [...CHG].sort((x, y) => x - y);
   const groups = { amj: [], k4: [], other: [] };
@@ -746,6 +809,7 @@ function openPublishSheet(){
     ${block('Kinder von ' + NM.p1, c.amj)}
     ${block(NM.k4, c.k4)}
     ${block('Anlässe und Notizen', c.other)}
+    ${block('Termine mit Uhrzeit', c.termine)}
     <div class="msg" id="pubmsg"></div>
     <div class="sheetbtns"><button class="btn pri" id="dopub" style="display:none">Erneut versuchen</button><button class="btn" data-act="close">Schließen</button></div>`;
   $('sheet').classList.remove('hidden');
@@ -764,7 +828,10 @@ async function commitMaster(master, message){
   const auth = getAuth();
   if (!auth) throw { kind:'auth' };
   // Verlauf je Tag: Unterschiede zum veröffentlichten Stand festhalten (Wer: wie bisher der Name der Hauptansicht, kein Kontoname)
-  master.hist = [...(master.hist || []), ...PlannerCore.diffRows(PUB.rows, master.rows, todayDE(), PUB.names.ius)];
+  master.hist = [...(master.hist || []), ...PlannerCore.diffRows(PUB.rows, master.rows, todayDE(), PUB.names.ius),
+    ...PlannerCore.terminVerlauf(PlannerCore.termineVon(PUB), PlannerCore.termineVon(master), todayDE(), PUB.names.ius)];
+  if (Array.isArray(master.termine)) delete master.reisen;
+  const handEntwurf = termineGeaendert() ? handTermine(DRAFT) : null;   // offene Termin-Änderungen (von Hand) mitnehmen
   const oldRev = PlannerCore.revNum(VAULT);
   const vault = await PlannerCore.buildVault(master, ROOT.keys, VAULT.salt, VAULT.iter, oldRev + 1);
   try { await PlannerCore.serverSave(sfetch, SERVER, PLAN_ID, auth.token, oldRev, vault); }
@@ -776,6 +843,7 @@ async function commitMaster(master, message){
   ROOT = Object.assign(vs.ius, { master, keys: ROOT.keys });
   PUB = clone(master); DRAFT = clone(master);
   DRAFT.rows.forEach((r, i) => { if (pending[r.d]) DRAFT.rows[i] = clone(pending[r.d]); });
+  if (handEntwurf) setzeHandTermine(DRAFT, handEntwurf);
   applyDraft();
   let feedError = null, feedSkipped = false;          // Kalender gleich mit aktualisieren (nur mit Kalender-Zugang); Fehler melden statt verschlucken
   try { feedSkipped = (await syncFeeds(master, true)) === 'none'; FEED_ERR = null; } catch(e){ feedError = e; FEED_ERR = e; }
@@ -991,13 +1059,13 @@ async function holeReisen(){
     const liste = await r.json();
     if (!Array.isArray(liste) || !liste.length) return;
     const priv = await crypto.subtle.importKey('jwk', R.priv, { name:'RSA-OAEP', hash:'SHA-256' }, false, ['decrypt']);
-    let reisen = PUB.reisen || [];
-    for (const x of liste){ try { reisen = PlannerCore.reiseEinarbeiten(reisen, await reiseEntschluesseln(priv, x.blob)); } catch(e){} }   // Unlesbares wird verworfen
-    if (JSON.stringify(reisen) !== JSON.stringify(PUB.reisen || [])){
+    const vorher = PlannerCore.termineVon(PUB);
+    let termine = vorher;
+    for (const x of liste){ try { termine = PlannerCore.reiseEinarbeiten(termine, await reiseEntschluesseln(priv, x.blob)); } catch(e){} }   // Unlesbares wird verworfen
+    if (JSON.stringify(termine) !== JSON.stringify(vorher)){
       const warRoot = V === ROOT, master = clone(PUB);
-      master.reisen = reisen;
-      master.hist = [...(master.hist || []), ...PlannerCore.reiseVerlauf(PUB.reisen || [], reisen, todayDE(), PUB.names.ius)];
-      await commitMaster(master, 'Dienstreisen eingetragen');
+      master.termine = termine; delete master.reisen;
+      await commitMaster(master, 'Dienstreisen eingetragen');   // Verlauf entsteht in commitMaster
       if (warRoot) render(ROOT, true);
       toast('Dienstreisen aktualisiert');
     }
@@ -1059,7 +1127,7 @@ function openLoginSheet(thenPublish, angeboten){
       $('lg_pw').value = ''; $('lg_pw').type = 'password';
       m.className = 'msg ok'; m.textContent = 'Angemeldet ✓';
       if (angeboten) setTimeout(closeDetail, 900);
-      if (thenPublish && CHG.size) setTimeout(openPublishSheet, 600);
+      if (thenPublish && (CHG.size || termineGeaendert())) setTimeout(openPublishSheet, 600);
       else setTimeout(holeReisen, 600);
     } catch(err){
       m.className = 'msg err';
