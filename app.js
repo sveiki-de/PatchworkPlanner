@@ -362,7 +362,8 @@ function zeigeTag(i, scrollen){
   TAGWAHL = i;
   document.querySelectorAll('#mgrid .mc').forEach(c => c.style.boxShadow = +c.dataset.i === i ? 'inset 0 0 0 3px var(--accent)' : '');
   renderTagDetail();
-  if (scrollen && $('tagdetail')){ const r = $('tagdetail').getBoundingClientRect(); if (r.top > innerHeight - 80 || r.top < 0) $('tagdetail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  // Tage mit Details (grüner Punkt): immer zu den Details scrollen; sonst nur, wenn sie gar nicht zu sehen sind
+  if (scrollen && $('tagdetail')){ const r = $('tagdetail').getBoundingClientRect(); if (hatDetails(V.days[i]) || r.top > innerHeight - 80 || r.top < 0) $('tagdetail').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 }
 function renderTagDetail(){
   const box = $('tagdetail'); if (!box) return;
