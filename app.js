@@ -328,10 +328,12 @@ function openDetail(i){
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
     ${histBlock(d)}
     ${V.contact ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-req="${i}">✉️ Änderung anfragen</button>` : ''}
-    ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" id="editday">✏️ Diesen Tag ändern</button>` : ''}
+    ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" id="editday">✏️ Diesen Tag ändern</button>
+      <button class="btn" style="width:100%;margin-top:8px;padding:11px" id="newtermin">＋ Neuer Termin mit Uhrzeit</button>` : ''}
     <button id="closesheet">Schließen</button>`;
   $('sheet').classList.remove('hidden');
   $('closesheet').onclick = closeDetail;
+  if ($('newtermin')) $('newtermin').onclick = () => { $('editday').onclick(); if ($('tmneu')) $('tmneu').click(); };
   if ($('editday')) $('editday').onclick = () => {        // direkt aus dem Tag bearbeiten (ohne „Bearbeiten“ oben)
     EDIT = true; SEL = [i, i]; SELSTEP = 2;
     render(ROOT, true); openEditSheet();
@@ -728,20 +730,22 @@ function openEditSheet(){
     $('tmbox').querySelectorAll('[data-tmdel]').forEach(b => b.onclick = () => { TF = TF.filter(t => t.uid !== b.dataset.tmdel); zeigeTermine(); });
   };
   const terminFormular = alt => {
-    const w0 = alt ? alt.wer : 'p1', p0 = PlannerCore.werName(PUB.names, 'p0') || 'P0', p1 = PlannerCore.werName(PUB.names, 'p1') || 'P1';
+    const w0 = alt ? alt.wer : 'p0', p0 = PlannerCore.werName(PUB.names, 'p0') || 'P0', p1 = PlannerCore.werName(PUB.names, 'p1') || 'P1';
     $('tmneu').style.display = 'none';
     $('tmform').innerHTML = `<div class="pubbox">
       <div class="er"><span class="k">Wer</span><span class="opt" id="tm_wer"><button type="button" data-v="p1" class="${w0 === 'p1' ? 'on' : ''}">${esc(p1)}</button><button type="button" data-v="p0" class="${w0 === 'p0' ? 'on' : ''}">${esc(p0)}</button></span></div>
       <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
       <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
-      <div class="er"><span class="k">Von</span><span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}"> <input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}"></span></div>
-      <div class="er"><span class="k">Bis</span><span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}"> <input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}"></span></div>
+      <div style="display:grid;grid-template-columns:2.6em minmax(0,1.6fr) minmax(0,1fr);gap:6px;align-items:center;margin-top:8px">
+        <span class="small">Von</span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}" style="min-width:0;width:100%"><input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="min-width:0;width:100%;font:inherit;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8">
+        <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="min-width:0;width:100%"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="min-width:0;width:100%;font:inherit;padding:10px 8px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8"></div>
       <div class="msg err" id="tm_msg"></div>
       <div class="sheetbtns"><button type="button" class="btn pri" id="tm_ok">Termin übernehmen</button><button type="button" class="btn" id="tm_ab">Abbrechen</button></div></div>`;
     let wer = w0;
     $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { wer = b.dataset.v; $('tm_wer').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); });
-    const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.display = $('tm_bu').style.display = g ? 'none' : ''; };
+    const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
+    $('tm_titel').focus();
     $('tm_ab').onclick = () => { $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
     $('tm_ok').onclick = () => {
       const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = $('tm_vu').value, bu = $('tm_bu').value;
