@@ -741,14 +741,17 @@ function describeChanges(){
 function openPublishSheet(){
   const c = describeChanges();
   const block = (title, lines) => !lines.length ? '' : `<div class="pubbox"><b>${title}</b><ul class="difflist">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
+  // Ein Klick genügt: „Veröffentlichen“ in der Leiste speichert sofort (keine zweite Bestätigung, Entscheidung 29.11.2026)
   $('sheetcard').innerHTML = `<h3>Veröffentlichen</h3><div class="sub">Das ändert sich – danach sehen es alle, sobald sie die Seite neu laden. Jede Ansicht zeigt die Änderungen, die sie betreffen, unter „Geänderte Tage“.</div>
     ${block('Kinder von ' + NM.p1, c.amj)}
     ${block(NM.k4, c.k4)}
     ${block('Anlässe und Notizen', c.other)}
-    <div class="sheetbtns"><button class="btn pri" id="dopub">Jetzt veröffentlichen</button><button class="btn" data-act="close">Abbrechen</button></div>
-    <div class="msg" id="pubmsg"></div>`;
+    <div class="msg" id="pubmsg"></div>
+    <div class="sheetbtns"><button class="btn pri" id="dopub" style="display:none">Erneut versuchen</button><button class="btn" data-act="close">Schließen</button></div>`;
   $('sheet').classList.remove('hidden');
-  $('dopub').onclick = () => doPublish([], { d: c.amj.length > 0, m: c.k4.length > 0 });
+  const los = () => doPublish([], { d: c.amj.length > 0, m: c.k4.length > 0 });
+  $('dopub').onclick = los;
+  los();
 }
 
 /* --- Speichern auf dem Server (Phase 7) --- */
@@ -818,7 +821,7 @@ async function doPublish(entries, pdf = {}){
     $('sheetcard').querySelectorAll('[data-sendpdf]').forEach(b => b.onclick = () => sharePdf(ROOT.others[b.dataset.sendpdf]));
   } catch(err){
     applyDraft(false);                                 // Entwurf bleibt erhalten
-    btn.disabled = false; publishError(err, say);
+    btn.disabled = false; btn.style.display = ''; publishError(err, say);
   }
 }
 
