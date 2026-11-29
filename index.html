@@ -247,11 +247,6 @@ footer{max-width:1280px;margin:0 auto;padding:10px 16px 40px;color:var(--muted);
       <h1>Kinderplanung</h1>
       <span class="who" id="who"></span>
       <span class="stand" id="stand"></span>
-      <span class="spacer"></span>
-      <button id="editbtn" class="hidden">✏️ Bearbeiten</button>
-      <button id="calbtn" title="Im eigenen Kalender abonnieren">📅 Kalender</button>
-      <button id="pdfbtn" title="Zweiseitiges PDF zum Drucken">⬇ PDF</button>
-      <button id="logout">Abmelden</button>
     </div>
   </header>
   <div class="stick">
@@ -275,6 +270,12 @@ footer{max-width:1280px;margin:0 auto;padding:10px 16px 40px;color:var(--muted);
       <footer>Tippe auf einen Tag für Details. Gelb hinterlegte Tage = Schulferien Bayern, rote Zahl = Feiertag.</footer>
     </section>
   </main>
+  <!-- seltener gebraucht: unten statt oben (Entscheidung 29.11.2026) -->
+  <div class="bar" style="justify-content:center;padding:18px 16px 28px">
+    <button id="calbtn" title="Im eigenen Kalender abonnieren">📅 Kalender</button>
+    <button id="pdfbtn" title="Zweiseitiges PDF zum Drucken">⬇ PDF</button>
+    <button id="logout">Abmelden</button>
+  </div>
 </section>
 
 <div id="ptr" class="hidden"></div>

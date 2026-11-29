@@ -334,7 +334,8 @@ function detailHtml(i, inline){
     ${d.c ? `<div class="note">${esc(d.c)}</div>` : ''}
     ${V.contact ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-req="${i}">✉️ Änderung anfragen</button>` : ''}
     ${V === ROOT && ROOT.master ? `<button class="btn pri" style="width:100%;margin-top:14px;padding:11px" data-editday="${i}">✏️ Diesen Tag ändern</button>
-      <button class="btn" style="width:100%;margin-top:8px;padding:11px" data-newtermin="${i}">＋ Neuer Termin mit Uhrzeit</button>` : ''}
+      <button class="btn" style="width:100%;margin-top:8px;padding:11px" data-newtermin="${i}">＋ Neuer Termin mit Uhrzeit</button>
+      <button class="btn" style="width:100%;margin-top:8px;padding:11px" data-zeitraum="${i}">↔ Mehrere Tage ab hier ändern</button>` : ''}
     ${inline ? `<details class="howto" style="margin-top:10px"><summary>Verlauf</summary>${histBlock(d)}</details>` : histBlock(d)}`;
 }
 function bindDetail(box, i){
@@ -348,6 +349,8 @@ function bindDetail(box, i){
   };
   const e1 = box.querySelector('[data-editday]'), e2 = box.querySelector('[data-newtermin]');
   if (e1) e1.onclick = edit;
+  const e3 = box.querySelector('[data-zeitraum]');          // Zeitraum: dieser Tag ist der erste, dann den letzten antippen
+  if (e3) e3.onclick = () => { closeDetail(); EDIT = true; SEL = [i, i]; SELSTEP = 1; setTab('month'); render(ROOT, true); toast('Jetzt den letzten Tag antippen'); };
   if (e2) e2.onclick = () => { edit(); if ($('tmneu')) $('tmneu').click(); };
 }
 function openDetail(i){                                   // Pop-up (Tabelle, Jahr)
@@ -1369,10 +1372,10 @@ function render(v, keepMonth){
     const found = MONTHS.findIndex(g => g.key === k);
     MI = found >= 0 ? found : (k < MONTHS[0].key ? 0 : MONTHS.length - 1);
   }
-  $('editbtn').classList.toggle('hidden', !(ROOT && ROOT.master && v === ROOT));
+
   $('pdfbtn').classList.toggle('hidden', v.view === 'v4' || v.view === 'v5');   // Ansichten 4 und 5: ohne PDF
   if (EDIT && v !== ROOT) EDIT = false;
-  $('editbtn').classList.toggle('on', EDIT);
+
   renderNews(v); renderMonth(); renderYear(); renderTable(v); renderEditBar();
   $('lock').classList.add('hidden');
   $('app').classList.remove('hidden');
@@ -1404,7 +1407,7 @@ $('calbtn').onclick = () => openCal();
 $('todaybtn').onclick = goToday;
 $('reloadbtn').onclick = hardReload;
 $('showpin').onclick = () => { const p = $('pin'); p.type = p.type === 'password' ? 'text' : 'password'; p.focus(); };
-$('editbtn').onclick = () => { EDIT = !EDIT; SEL = null; SELSTEP = 0; if (EDIT) setTab('month'); render(ROOT, true); };
+
 function doLogout(full){
   store.del();
   if (full) [TOKEN_KEY, TOKEN_EXP_KEY, AUTH_KEY, DRAFT_KEY, OWN_KEY, ANGEBOT_KEY].forEach(k => store.del(k));   // Q6: auf Wunsch alles vom Gerät entfernen (auch Server-Anmeldung)
