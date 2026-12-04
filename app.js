@@ -766,6 +766,12 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
   };
   // iPhone: Datums-/Zeitfelder haben sonst eine feste Mindestbreite und ragen über den Rand
   const FELD = 'display:block;width:100%;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;padding:10px 6px;border:1px solid var(--line);border-radius:10px;background:#fcfbf8;text-align:left';
+  // Datum immer deutsch anzeigen (TT.MM.JJJJ): Das Datumsfeld selbst richtet sich nach der Browsersprache,
+  // daher liegt es unsichtbar über einer eigenen Anzeige und öffnet beim Antippen den gewohnten Kalender.
+  const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const datumDe = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? `${WT[new Date(+m[1], m[2] - 1, +m[3]).getDay()]}, ${m[3]}.${m[2]}.${m[1]}` : 'TT.MM.JJJJ'; };
+  const datumFeld = (id, v) => `<span style="position:relative;display:block;min-width:0"><span id="${id}_z" style="${FELD};white-space:nowrap;overflow:hidden">${datumDe(v)}</span><input type="date" id="${id}" value="${esc(v || '')}" aria-label="Datum" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;font-size:16px;border:0;padding:0;margin:0"></span>`;
+  const datumBinden = id => { const f = $(id), z = $(id + '_z'); f.oninput = f.onchange = () => { z.textContent = datumDe(f.value); }; f.onclick = () => { try { f.showPicker(); } catch (e) {} }; };
   const terminFormular = alt => {
     const w0 = alt ? PlannerCore.werListe(alt.wer) : ['p0'];
     const personen = ['p0', 'p1', 'k4', 'k5'].map(w => [w, PlannerCore.werName(PUB.names, w)]).filter(([, n]) => n);
@@ -779,8 +785,8 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
       <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
       <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
       <div style="display:grid;grid-template-columns:2.2em minmax(0,1fr) 5.6em;gap:6px;align-items:center;margin-top:8px">
-        <span class="small">Von</span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}" style="${FELD}"><input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="${FELD}">
-        <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="${FELD}"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="${FELD}"></div>
+        <span class="small">Von</span>${datumFeld('tm_vt', alt ? alt.von.tag : tag)}<input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="${FELD}">
+        <span class="small">Bis</span>${datumFeld('tm_bt', alt ? alt.bis.tag : tag)}<input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="${FELD}"></div>
       <label class="l" style="margin-top:10px">Sichtbar für</label>
       <div class="small" style="margin-bottom:4px">${esc(NM.ius)} immer. Vorausgewählt: eure Familie.</div>
       <span class="opt" id="tm_sicht" style="flex-wrap:wrap">${ansichten.map(([v, n]) => `<button type="button" data-v="${v}" class="${s0.includes(v) ? 'on' : ''}">${esc(n)}</button>`).join('')}</span>
@@ -791,6 +797,7 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
     $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { if (wer.has(b.dataset.v)) wer.delete(b.dataset.v); else wer.add(b.dataset.v); b.classList.toggle('on', wer.has(b.dataset.v)); });
     const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
+    datumBinden('tm_vt'); datumBinden('tm_bt');
     if (matchMedia('(pointer:coarse)').matches) $('sheetcard').scrollTop = 0; else $('tm_titel').focus();   // Handy: oben bleiben (Wer sichtbar), keine Tastatur
     $('tm_ab').onclick = () => { if (nurTermin){ closeDetail(); EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); return; } $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
     $('tm_ok').onclick = () => {
