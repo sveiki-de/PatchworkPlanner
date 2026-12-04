@@ -755,7 +755,7 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
     if (!$('tmbox')) return;
     const L = alleAmTag();
     if (nurTermin){ $('tmbox').innerHTML = '<div id="tmform"></div><button type="button" class="btn" id="tmneu" style="display:none"></button>'; terminFormular(null); return; }
-    $('tmbox').innerHTML = `<label class="l">Termine mit Uhrzeit (sehen ${esc(NM.ius)}, ${esc(NM.k4)}${NM.k5 ? ' und ' + esc(NM.k5) : ''})</label>
+    $('tmbox').innerHTML = `<label class="l">Termine mit Uhrzeit</label>
       ${L.length ? L.map(t => `<div class="er"><span class="k">${zeichenListe(t.wer)} ${esc(zeitText(t))}</span><span>${esc(t.titel)}
         ${t.quelle === 'hand' ? `<button type="button" class="btn" data-tmedit="${esc(t.uid)}">Ändern</button> <button type="button" class="btn" data-tmdel="${esc(t.uid)}">Löschen</button>` : '<span class="small">(aus Einladung – Änderung über Outlook)</span>'}</span></div>`).join('') : '<p class="small">Keine.</p>'}
       <div id="tmform"></div>
@@ -769,6 +769,9 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
   const terminFormular = alt => {
     const w0 = alt ? PlannerCore.werListe(alt.wer) : ['p0'];
     const personen = ['p0', 'p1', 'k4', 'k5'].map(w => [w, PlannerCore.werName(PUB.names, w)]).filter(([, n]) => n);
+    // Sichtbarkeit: Familie (K4, K5) vorausgewählt, P2, P3, K1 wählbar
+    const s0 = alt ? PlannerCore.sichtVon(alt) : ['v4', 'v5'];
+    const ansichten = [['v5', PUB.names.k4], ['v4', PUB.names.k5], ['v2', PUB.names.p2], ['v3', PUB.names.v3], ['v6', (PUB.names.kids || [])[0]]].filter(([, n]) => n);
     $('tmneu').style.display = 'none';
     $('tmform').innerHTML = `<div class="pubbox">
       <div class="er"><span class="k">Wer</span><span class="opt" id="tm_wer">${personen.map(([w, n]) => `<button type="button" data-v="${w}" class="${w0.includes(w) ? 'on' : ''}">${zeichen(w)} ${esc(n)}</button>`).join('')}</span></div>
@@ -778,9 +781,13 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
       <div style="display:grid;grid-template-columns:2.2em minmax(0,1fr) 5.6em;gap:6px;align-items:center;margin-top:8px">
         <span class="small">Von</span><input type="date" id="tm_vt" value="${alt ? alt.von.tag : tag}" style="${FELD}"><input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="${FELD}">
         <span class="small">Bis</span><input type="date" id="tm_bt" value="${alt ? alt.bis.tag : tag}" style="${FELD}"><input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="${FELD}"></div>
+      <label class="l" style="margin-top:10px">Sichtbar für</label>
+      <div class="small" style="margin-bottom:4px">${esc(NM.ius)} immer. Vorausgewählt: eure Familie.</div>
+      <span class="opt" id="tm_sicht" style="flex-wrap:wrap">${ansichten.map(([v, n]) => `<button type="button" data-v="${v}" class="${s0.includes(v) ? 'on' : ''}">${esc(n)}</button>`).join('')}</span>
       <div class="msg err" id="tm_msg"></div>
       <div class="sheetbtns"><button type="button" class="btn pri" id="tm_ok">Termin übernehmen</button><button type="button" class="btn" id="tm_ab">Abbrechen</button></div></div>`;
-    const wer = new Set(w0);
+    const wer = new Set(w0), sicht = new Set(s0);
+    $('tm_sicht').querySelectorAll('button').forEach(b => b.onclick = () => { if (sicht.has(b.dataset.v)) sicht.delete(b.dataset.v); else sicht.add(b.dataset.v); b.classList.toggle('on', sicht.has(b.dataset.v)); });
     $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { if (wer.has(b.dataset.v)) wer.delete(b.dataset.v); else wer.add(b.dataset.v); b.classList.toggle('on', wer.has(b.dataset.v)); });
     const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
@@ -791,7 +798,7 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
       const fehler = !wer.size ? 'Bitte mindestens eine Person wählen.' : !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
         : !ganz && (!vu || !bu) ? 'Bitte Anfangs- und Endzeit angeben (oder „ganztägig“).' : !ganz && vt === bt && bu <= vu ? 'Die Endzeit liegt vor der Anfangszeit.' : '';
       if (fehler){ $('tm_msg').textContent = fehler; return; }
-      const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer: PlannerCore.werListe([...wer]), art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
+      const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer: PlannerCore.werListe([...wer]), sicht: PlannerCore.SICHT_ALLE.filter(x => sicht.has(x)), art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
         von: ganz ? { tag: vt, ganz: true } : { tag: vt, uhr: vu }, bis: ganz ? { tag: bt, ganz: true } : { tag: bt, uhr: bu } };
       TF = PlannerCore.sortiereTermine([...TF.filter(x => x.uid !== t.uid), t]);
       if (nurTermin){ $('formok').click(); return; }      // schlankes Fenster: gleich in den Entwurf

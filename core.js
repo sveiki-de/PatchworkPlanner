@@ -172,6 +172,8 @@
     const PLACE_K = { ius: { I: 'bei uns', D: `bei ${N.p2}` }, v2: { I: `bei ${N.p1}`, D: 'bei dir' }, v4: { I: `bei ${N.ius}`, D: `bei ${N.p2}` }, v5: { I: 'da', D: `bei ${N.p2}` }, v6: { I: `bei ${N.ius}`, D: `bei ${N.p2}` } };
     const PLACE_S = { ius: { I: 'bei uns', M: `bei ${N.v3}` }, v3: { I: `bei ${N.ius}`, M: 'bei dir' }, v4: { I: `bei ${N.ius}`, M: `bei ${N.v3}` }, v5: { I: `bei ${N.ius}`, M: `bei ${N.v3}` }, v6: { I: `bei ${N.ius}`, M: `bei ${N.v3}` } };
     const FILTER = { ius: x => x, v2: filterD, v3: filterM, v4: filterL, v5: filterS, v6: filterA };
+    const SICHT_JETZT = Object.fromEntries(termineVon(master).map(t => [t.uid, sichtVon(t)]));
+    const siehtTermin = (view, m) => view === 'ius' || (m.uid && SICHT_JETZT[m.uid] ? SICHT_JETZT[m.uid] : sichtVon(m)).includes(view);
     const histText = (view, e) => {
       const o = e.o || {}, n = e.n || {}, out = [];
       if ('k' in n && PLACE_K[view]) {
@@ -188,7 +190,7 @@
       if (('f' in n || 'f' in o) && !!o.f !== !!n.f) out.push(n.f ? 'als Schulferien markiert' : 'Schulferien-Markierung entfernt');
       if (view === 'ius' && ('c' in n || 'c' in o) && (o.c || '') !== (n.c || '')) out.push('Notiz geändert');
       if (view === 'ius' && e.r) out.push(String(e.r));                      // ältere Reise-Einträge: nur Hauptansicht
-      if (e.tm && TERMIN_VIEWS.includes(view)) {                             // Termine mit Uhrzeit: Haushalt (Haupt, K4, K5)
+      if (e.tm && siehtTermin(view, e.tm)) {                                 // Termine mit Uhrzeit: nur Ansichten, für die der Termin sichtbar ist
         const m = e.tm, titel = terminTitel(m, view), wer = werName(N, m.wer);
         const was = m.art === 'reise' ? 'Dienstreise' : 'Termin';
         out.push(`${wer ? wer + ': ' : ''}${was} ${m.aktion}: „${titel}“${m.zeit ? ` (${m.zeit})` : ''}`);
@@ -202,16 +204,24 @@
       const vl = (histByDay[day.d] || []).map(e => [e.t, e.by || '', histText(view, e)]).filter(x => x[2]).reverse();
       if (vl.length) day.vl = vl;
     });
-    // Termine mit Uhrzeit (inkl. Dienstreisen): nur Haushalt – Hauptansicht, K4 (v5), K5 (v4); nie P2, P3, K1
+    // Termine mit Uhrzeit (inkl. Dienstreisen): Hauptansicht immer; sonst nur die Ansichten in t.sicht
+    // (Standard: K4 = v5, K5 = v4 – der Haushalt; P2, P3, K1 nur, wenn beim Termin angehakt)
     const T = termineVon(master);
     if (T.length) {
       const ic = master.reise && master.reise.icon;                            // eigenes Zeichen für P1 (liegt nur verschlüsselt im Plan)
       const icon = typeof ic === 'string' && /^data:image\/(svg\+xml|png);base64,[A-Za-z0-9+/=]+$/.test(ic) && ic.length < 40000 ? ic : null;
-      if (N.k5 && views.v5.names && !views.v5.names.k5) views.v5.names = { ...views.v5.names, k5: N.k5 };   // Termine können auch K5 betreffen
-      for (const view of TERMIN_VIEWS) {
-        const L = T.map(t => ({ ...t, titel: terminTitel(t, view) }));
+      for (const view of VIEWS) {
+        const L = T.filter(t => view === 'ius' || sichtVon(t).includes(view)).map(t => ({ ...t, titel: terminTitel(t, view) }));
+        if (!L.length) continue;
         views[view].termine = L;
-        if (icon) views[view].reiseIcon = icon;
+        if (icon && L.some(t => werListe(t.wer).includes('p1'))) views[view].reiseIcon = icon;
+        // Namen, die diese Ansicht für ihre Termine braucht (sonst bekäme sie nur die eigenen)
+        const nm = { ...views[view].names }; const brauche = new Set(L.flatMap(t => werListe(t.wer)));
+        if (brauche.has('p1') && N.p1) nm.p1 = N.p1;
+        if (brauche.has('p0') && N.ius) { nm.ius = N.ius; nm.p1 = N.p1; }
+        if (brauche.has('k4') && N.k4) nm.k4 = N.k4;
+        if (brauche.has('k5') && N.k5) nm.k5 = N.k5;
+        views[view].names = nm;
         views[view].days.forEach(day => { const tt = termineAmTag(L, day.d.split('.').reverse().join('-')); if (tt.length) day.tm = tt; });
       }
     }
@@ -309,7 +319,7 @@
     // Titel nur im verschlüsselten Planer; Termine eines Kindes nur im eigenen Abo (K4 = v5, K5 = v4) – Entscheidung 29.11.2026
     const eigenesKind = { v5: 'k4', v4: 'k5' }[v.view];
     const imAbo = r => { if (!eigenesKind) return true; const w = werListe(r.wer); return w.includes(eigenesKind) || w.includes('p0') || w.includes('p1'); };
-    (TERMIN_VIEWS.includes(v.view) ? v.termine || [] : []).filter(imAbo).forEach(r => {
+    (v.termine || []).filter(imAbo).forEach(r => {
       const tz = x => x.tag.replace(/-/g, '') + 'T' + x.uhr.replace(':', '') + '00';
       out.push(['BEGIN:VEVENT', `UID:termin-${hash(r.uid)}@patchworkplanner`, `DTSTAMP:${stamp}`,
         ...(r.von.ganz ? [`DTSTART;VALUE=DATE:${r.von.tag.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${tagPlus(r.bis.tag, 1).replace(/-/g, '')}`]
@@ -469,7 +479,9 @@
   /* ---------- Termine mit Uhrzeit (Bauplan_Termine_mit_Uhrzeit.md) ----------
      master.termine = [{ uid, quelle: 'mail'|'hand', wer: 'p1'|'p0', art: 'reise'|'abwesend', titel, von, bis, seq }]
      Ältere Pläne haben nur master.reisen (Dienstreisen per Mail) – die gelten als Termine von P1. */
-  const TERMIN_VIEWS = ['ius', 'v4', 'v5'];
+  const TERMIN_VIEWS = ['ius', 'v4', 'v5'];          // Standard-Sichtbarkeit (Haushalt)
+  const SICHT_ALLE = ['v4', 'v5', 'v2', 'v3', 'v6'];  // wählbar beim Termin (Hauptansicht sieht immer)
+  const sichtVon = t => { const s = Array.isArray(t && t.sicht) ? t.sicht.filter(x => SICHT_ALLE.includes(x)) : ['v4', 'v5']; return SICHT_ALLE.filter(x => s.includes(x)); };
   function termineVon(m) {
     if (m && Array.isArray(m.termine)) return m.termine;
     return ((m && m.reisen) || []).map(r => ({ quelle: 'mail', wer: 'p1', art: 'reise', ...r }));
@@ -494,12 +506,12 @@
   /* Verlaufseinträge für geänderte Termine: neu, geändert, abgesagt/gelöscht (Text entsteht je Ansicht in histText) */
   function terminVerlauf(alt, neu, t, by) {
     const de = tag => tag.split('-').reverse().join('.');
-    const info = (r, aktion, zeit) => ({ aktion, titel: r.titel, zeit, quelle: r.quelle, art: r.art, wer: r.wer });
+    const info = (r, aktion, zeit) => ({ aktion, titel: r.titel, zeit, quelle: r.quelle, art: r.art, wer: r.wer, uid: r.uid, sicht: sichtVon(r) });
     const A = {}, out = []; (alt || []).forEach(r => { A[r.uid] = r; });
     (neu || []).forEach(r => {
       const a = A[r.uid]; delete A[r.uid];
       if (!a) out.push({ t, d: de(r.von.tag), by, tm: info(r, 'neu', terminZeit(r)) });
-      else if (JSON.stringify([a.titel, a.von, a.bis, a.wer]) !== JSON.stringify([r.titel, r.von, r.bis, r.wer])) out.push({ t, d: de(r.von.tag), by, tm: info(r, 'geändert', terminZeit(r)) });
+      else if (JSON.stringify([a.titel, a.von, a.bis, a.wer, sichtVon(a)]) !== JSON.stringify([r.titel, r.von, r.bis, r.wer, sichtVon(r)])) out.push({ t, d: de(r.von.tag), by, tm: info(r, 'geändert', terminZeit(r)) });
     });
     Object.values(A).forEach(a => out.push({ t, d: de(a.von.tag), by, tm: info(a, a.quelle === 'mail' ? 'abgesagt' : 'gelöscht', '') }));
     return out;
@@ -519,5 +531,5 @@
   root.PlannerCore = { buildICS, revNum, WT, FEIERTAGE, ALLGEMEIN, parts, parseDate, fmt, isoWeek, validate, deriveViews,
     b64enc, b64dec, normPin, rawKeyFromPin, decryptVault, buildVault, expandRoot, diffRows,
     serverLoad, serverSave, serverLogin, tokenExp, reiseZeit, reiseEinarbeiten, reisenAmTag, reiseVerlauf,
-    termineVon, terminVerlauf, termineAmTag, terminTitel, werName, werListe, sortiereTermine, TERMIN_VIEWS };
+    termineVon, terminVerlauf, termineAmTag, terminTitel, werName, werListe, sortiereTermine, TERMIN_VIEWS, SICHT_ALLE, sichtVon };
 })(typeof window !== 'undefined' ? window : globalThis);
