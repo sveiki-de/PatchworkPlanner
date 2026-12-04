@@ -770,6 +770,17 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
   // daher liegt es unsichtbar über einer eigenen Anzeige und öffnet beim Antippen den gewohnten Kalender.
   const WT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
   const datumDe = v => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? `${WT[new Date(+m[1], m[2] - 1, +m[3]).getDay()]}, ${m[3]}.${m[2]}.${m[1]}` : 'TT.MM.JJJJ'; };
+  const uhrDe = v => /^\d{2}:\d{2}/.test(v || '') ? v.slice(0, 5) : '--:--';   // immer 24 Stunden, auch wenn der Browser AM/PM zeigen würde
+  // Uhrzeit immer 24 Stunden. Handy: gewohntes Drehrad (folgt der Gerätesprache, unsichtbar über eigener Anzeige).
+  // Computer: einfaches Textfeld („17:30“, „1730“ oder „17“), weil die Auswahlliste von Chrome sonst AM/PM zeigt.
+  const TIPPEN = matchMedia('(pointer:coarse)').matches;
+  const uhrNorm = v => { v = (v || '').trim(); if (!v) return ''; const m = /^(\d{1,2})(?:[:.]?(\d{2}))?$/.exec(v); if (!m || +m[1] > 23 || +(m[2] || 0) > 59) return null; return String(+m[1]).padStart(2, '0') + ':' + (m[2] || '00'); };
+  const zeitFeld = (id, v) => TIPPEN
+    ? `<span style="position:relative;display:block;min-width:0"><span id="${id}_z" style="${FELD};white-space:nowrap;overflow:hidden">${uhrDe(v)}</span><input type="time" id="${id}" value="${esc(v || '')}" aria-label="Uhrzeit" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;font-size:16px;border:0;padding:0;margin:0"></span>`
+    : `<span style="display:block;min-width:0"><input type="text" id="${id}" value="${esc(v || '')}" inputmode="numeric" maxlength="5" placeholder="--:--" aria-label="Uhrzeit (24 Stunden)" autocomplete="off" style="${FELD}"></span>`;
+  const zeitBinden = id => { const f = $(id), z = $(id + '_z');
+    if (z){ f.oninput = f.onchange = () => { z.textContent = uhrDe(f.value); }; f.onclick = () => { try { f.showPicker(); } catch (e) {} }; return; }
+    f.onblur = () => { const n = uhrNorm(f.value); if (n) f.value = n; }; };
   const datumFeld = (id, v) => `<span style="position:relative;display:block;min-width:0"><span id="${id}_z" style="${FELD};white-space:nowrap;overflow:hidden">${datumDe(v)}</span><input type="date" id="${id}" value="${esc(v || '')}" aria-label="Datum" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;-webkit-appearance:none;appearance:none;font-size:16px;border:0;padding:0;margin:0"></span>`;
   const datumBinden = id => { const f = $(id), z = $(id + '_z'); f.oninput = f.onchange = () => { z.textContent = datumDe(f.value); }; f.onclick = () => { try { f.showPicker(); } catch (e) {} }; };
   const terminFormular = alt => {
@@ -785,8 +796,8 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
       <label class="l" for="tm_titel">Was</label><input type="text" id="tm_titel" maxlength="120" placeholder="z. B. Elternabend" value="${alt ? esc(alt.titel) : ''}">
       <label class="small"><input type="checkbox" id="tm_ganz" ${alt && alt.von.ganz ? 'checked' : ''}> ganztägig</label>
       <div style="display:grid;grid-template-columns:2.2em minmax(0,1fr) 5.6em;gap:6px;align-items:center;margin-top:8px">
-        <span class="small">Von</span>${datumFeld('tm_vt', alt ? alt.von.tag : tag)}<input type="time" id="tm_vu" value="${alt && alt.von.uhr ? alt.von.uhr : ''}" style="${FELD}">
-        <span class="small">Bis</span>${datumFeld('tm_bt', alt ? alt.bis.tag : tag)}<input type="time" id="tm_bu" value="${alt && alt.bis.uhr ? alt.bis.uhr : ''}" style="${FELD}"></div>
+        <span class="small">Von</span>${datumFeld('tm_vt', alt ? alt.von.tag : tag)}${zeitFeld('tm_vu', alt && alt.von.uhr ? alt.von.uhr : '')}
+        <span class="small">Bis</span>${datumFeld('tm_bt', alt ? alt.bis.tag : tag)}${zeitFeld('tm_bu', alt && alt.bis.uhr ? alt.bis.uhr : '')}</div>
       <label class="l" style="margin-top:10px">Sichtbar für</label>
       <div class="small" style="margin-bottom:4px">${esc(NM.ius)} immer. Vorausgewählt: eure Familie.</div>
       <span class="opt" id="tm_sicht" style="flex-wrap:wrap">${ansichten.map(([v, n]) => `<button type="button" data-v="${v}" class="${s0.includes(v) ? 'on' : ''}">${esc(n)}</button>`).join('')}</span>
@@ -795,15 +806,15 @@ function openEditSheet(nurTermin = false){   // nurTermin: schlankes Fenster nur
     const wer = new Set(w0), sicht = new Set(s0);
     $('tm_sicht').querySelectorAll('button').forEach(b => b.onclick = () => { if (sicht.has(b.dataset.v)) sicht.delete(b.dataset.v); else sicht.add(b.dataset.v); b.classList.toggle('on', sicht.has(b.dataset.v)); });
     $('tm_wer').querySelectorAll('button').forEach(b => b.onclick = () => { if (wer.has(b.dataset.v)) wer.delete(b.dataset.v); else wer.add(b.dataset.v); b.classList.toggle('on', wer.has(b.dataset.v)); });
-    const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').style.visibility = $('tm_bu').style.visibility = g ? 'hidden' : ''; };
+    const zeiten = () => { const g = $('tm_ganz').checked; $('tm_vu').parentNode.style.visibility = $('tm_bu').parentNode.style.visibility = g ? 'hidden' : ''; };
     $('tm_ganz').onchange = zeiten; zeiten();
-    datumBinden('tm_vt'); datumBinden('tm_bt');
+    datumBinden('tm_vt'); datumBinden('tm_bt'); zeitBinden('tm_vu'); zeitBinden('tm_bu');
     if (matchMedia('(pointer:coarse)').matches) $('sheetcard').scrollTop = 0; else $('tm_titel').focus();   // Handy: oben bleiben (Wer sichtbar), keine Tastatur
     $('tm_ab').onclick = () => { if (nurTermin){ closeDetail(); EDIT = false; SEL = null; SELSTEP = 0; render(ROOT, true); return; } $('tmform').innerHTML = ''; $('tmneu').style.display = ''; };
     $('tm_ok').onclick = () => {
-      const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = $('tm_vu').value, bu = $('tm_bu').value;
+      const titel = $('tm_titel').value.trim(), ganz = $('tm_ganz').checked, vt = $('tm_vt').value, bt = $('tm_bt').value || vt, vu = uhrNorm($('tm_vu').value), bu = uhrNorm($('tm_bu').value);
       const fehler = !wer.size ? 'Bitte mindestens eine Person wählen.' : !titel ? 'Bitte eintragen, was es ist.' : !vt ? 'Bitte ein Datum angeben.' : bt < vt ? '„Bis“ liegt vor „Von“.'
-        : !ganz && (!vu || !bu) ? 'Bitte Anfangs- und Endzeit angeben (oder „ganztägig“).' : !ganz && vt === bt && bu <= vu ? 'Die Endzeit liegt vor der Anfangszeit.' : '';
+        : !ganz && (vu === null || bu === null) ? 'Uhrzeit bitte so eingeben: 17:30.' : !ganz && (!vu || !bu) ? 'Bitte Anfangs- und Endzeit angeben (oder „ganztägig“).' : !ganz && vt === bt && bu <= vu ? 'Die Endzeit liegt vor der Anfangszeit.' : '';
       if (fehler){ $('tm_msg').textContent = fehler; return; }
       const t = { uid: alt ? alt.uid : 'hand-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quelle: 'hand', wer: PlannerCore.werListe([...wer]), sicht: PlannerCore.SICHT_ALLE.filter(x => sicht.has(x)), art: 'abwesend', titel, seq: alt ? (alt.seq || 0) + 1 : 0,
         von: ganz ? { tag: vt, ganz: true } : { tag: vt, uhr: vu }, bis: ganz ? { tag: bt, ganz: true } : { tag: bt, uhr: bu } };
